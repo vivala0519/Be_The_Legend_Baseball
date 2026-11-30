@@ -23,10 +23,28 @@ export interface Stats {
   w: number; l: number; sv: number; hld?: number;
 }
 
+export interface FieldingStats {
+  position: string;
+  outs: number;
+  chances: number;
+  playsMade: number;
+  errors: number;
+  doublePlayOpportunities: number;
+  doublePlays: number;
+  advanceOpportunities: number;
+  advancesPrevented: number;
+  stealAttempts: number;
+  caughtStealing: number;
+  blockingChances: number;
+  blocks: number;
+  runsSaved: number;
+}
+
 export interface GameSummary {
   id: string; number: number; date: string; opponentId: string; home: boolean;
   scoreFor: number; scoreAgainst: number; result: 'W' | 'L' | 'D';
   stats: Stats; headline: string;
+  defense?: FieldingStats;
   competitionId?: AmateurCompetitionId;
 }
 
@@ -42,6 +60,7 @@ export interface ProPostseasonResult extends PostseasonBracket {
   matchups: RegularSeasonMatchup[];
   qualified: boolean;
   stats: Stats;
+  defense?: FieldingStats;
   games: PostseasonPlayerGame[];
   revealedSeriesCount?: number;
 }
@@ -50,6 +69,7 @@ export interface NewsItem { source: string; title: string; tone: 'positive' | 'n
 export interface SeasonResult {
   year: number; age: number; leagueId: LeagueId; teamId: string; role: PlayerRole;
   stats: Stats; overallBefore: number; overallAfter: number;
+  defense?: FieldingStats;
   attributeGains: Record<string, number>;
   teamRecord: { wins: number; losses: number; draws: number; rank: number };
   awards: string[]; highlights: string[]; news: NewsItem[]; games: GameSummary[];
@@ -79,8 +99,9 @@ export interface AmateurCompetitionResult {
   outcome: AmateurCompetitionOutcome;
 }
 
-export type AmateurSeasonResult = Omit<SeasonResult, 'leagueId' | 'teamId' | 'salary' | 'postseason'> & {
+export type AmateurSeasonResult = Omit<SeasonResult, 'leagueId' | 'teamId' | 'salary' | 'postseason' | 'defense'> & {
   affiliationId: string;
+  internationalSigning?: InternationalAmateurSigning;
   draft?: DraftResult;
   admissions?: CollegeAdmission[];
   competitions?: AmateurCompetitionResult[];
@@ -106,6 +127,11 @@ export interface Award { year: number; leagueId: LeagueId; name: string; teamId?
 export interface Offer {
   id: string; leagueId: LeagueId; teamId: string; salary: number; years: number;
   role: string; description: string; isCurrent: boolean;
+}
+
+export interface InternationalAmateurSigning {
+  offers: Offer[];
+  decision?: { status: 'accepted'; teamId: string } | { status: 'declined' };
 }
 
 export interface Retirement {

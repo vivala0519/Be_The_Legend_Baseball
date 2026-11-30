@@ -10,10 +10,10 @@ function foldSearch(value: string) {
     .replace(/[^\p{L}\p{N}]/gu, "");
 }
 
-export function createAffiliationSearch(choices: readonly AmateurAffiliation[]) {
+export function createAffiliationSearch(choices: readonly AmateurAffiliation[], searchLabels?: (entry: AmateurAffiliation) => string[]) {
   const index = choices.map(entry => ({
     entry,
-    text: [entry.name, entry.nativeName ?? "", entry.region, ...(entry.searchAliases ?? [])].map(foldSearch).join("\0"),
+    text: [entry.name, entry.nativeName ?? "", entry.region, ...(entry.searchAliases ?? []), ...(searchLabels?.(entry) ?? [])].map(foldSearch).join("\0"),
   }));
   return (query: string): readonly AmateurAffiliation[] => {
     const terms = query.trim().replace(schoolSuffix, "").split(/\s+/u).map(foldSearch).filter(Boolean);

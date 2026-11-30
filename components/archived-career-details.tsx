@@ -6,10 +6,12 @@ import { getCareerAffiliation } from "@/lib/amateur-college";
 import { getCareerPeakOverall, statsRates } from "@/lib/game";
 import { getTeam } from "@/lib/leagues";
 import type { AmateurSeasonResult, Career, SeasonResult } from "@/lib/game-types";
+import { affiliationName } from "@/lib/i18n";
 import { getCabinetAwards } from "@/lib/regular-season-title";
 import { AmateurMark, Avatar, decimal, Modal, TeamMark } from "@/components/game-ui";
 import { SeasonDetail } from "@/components/season-results";
 import { TrophyCabinet } from "@/components/trophy-cabinet";
+import { useLanguage } from "@/components/language-provider";
 
 type ArchivedSeason = AmateurSeasonResult | SeasonResult;
 type Summary = {
@@ -29,6 +31,7 @@ function ArchiveSeasons({ title, seasons, onSelect }: {
   seasons: ArchivedSeason[];
   onSelect: (season: ArchivedSeason) => void;
 }) {
+  const { language, t } = useLanguage();
   if (seasons.length === 0) return null;
 
   return <section className="archive-detail-seasons">
@@ -37,18 +40,18 @@ function ArchiveSeasons({ title, seasons, onSelect }: {
       {[...seasons].reverse().map(season => {
         const amateur = "affiliationId" in season;
         const affiliation = amateur ? getCareerAffiliation(season.affiliationId) : undefined;
-        const team = amateur ? affiliation?.name ?? "아마추어 소속" : getTeam(season.teamId).name;
+        const team = amateur ? affiliation ? affiliationName(affiliation, language) : t("아마추어 소속") : t(getTeam(season.teamId).name);
         const { avg, ops, innings, era } = statsRates(season.stats);
         const stats = season.role === "batter"
-          ? `타율 ${decimal(avg)} · OPS ${decimal(ops)}`
-          : `${innings}이닝 · ERA ${era.toFixed(2)}`;
+          ? t("타율 {avg} · OPS {ops}", { avg: decimal(avg), ops: decimal(ops) })
+          : t("{innings}이닝 · ERA {era}", { innings, era: era.toFixed(2) });
 
         return <li key={season.year}>
           <button type="button" onClick={() => onSelect(season)}>
             {amateur ? <AmateurMark id={season.affiliationId} /> : <TeamMark id={season.teamId} />}
             <span className="archive-detail-season-info">
-              <strong>{season.year}년 · {team}</strong>
-              <small>{season.stats.g}경기 · {stats}</small>
+              <strong>{t("{year}년", { year: season.year })} · {team}</strong>
+              <small>{t("{count}경기", { count: season.stats.g })} · {stats}</small>
             </span>
             <ChevronRight size={17} aria-hidden="true" />
           </button>
@@ -65,6 +68,7 @@ export function ArchivedCareerDetails({ summary, career, loading, error, onClose
   error?: string;
   onClose: () => void;
 }) {
+  const { language, t } = useLanguage();
   const [season, setSeason] = useState<ArchivedSeason>();
   const contentRef = useRef<HTMLDivElement>(null);
   const professional = career?.history ?? [];
@@ -78,30 +82,34 @@ export function ArchivedCareerDetails({ summary, career, loading, error, onClose
     content?.closest("dialog")?.scrollTo({ top: 0 });
   }
 
-  return <Modal title={`${summary.name} 기록`} onClose={onClose} wide>
+  const summaryParts = [t("{count}시즌", { count: summary.seasons })];
+  if (Number.isFinite(summary.games)) summaryParts.push(t("{count}경기", { count: summary.games.toLocaleString(language) }));
+  if (peakOverall !== undefined) summaryParts.push(t("최고 OVR {ovr}", { ovr: peakOverall }));
+
+  return <Modal title={t("{name} 기록", { name: summary.name })} onClose={onClose} wide>
     <div ref={contentRef} className="archive-detail" tabIndex={-1}>
       {season ? <>
         <button type="button" className="button secondary archive-detail-back" onClick={() => selectSeason()}>
-          <ArrowLeft size={17} aria-hidden="true" /> 시즌 목록
+          <ArrowLeft size={17} aria-hidden="true" /> {t("시즌 목록")}
         </button>
-        <h3 className="archive-detail-season-title">{season.year}년 시즌</h3>
+        <h3 className="archive-detail-season-title">{t("{year}년 시즌", { year: season.year })}</h3>
         <SeasonDetail key={season.year} result={season} showAllGames />
       </> : <>
         <div className="archive-detail-summary">
           <Avatar avatar={summary.avatar} small />
           <div>
-            <strong>{summary.position} · {summary.start}–{summary.end}년</strong>
-            <p>{summary.seasons}시즌{Number.isFinite(summary.games) && ` · ${summary.games.toLocaleString()}경기`}{peakOverall !== undefined && ` · 최고 OVR ${peakOverall}`}</p>
-            {summary.hall && <p>명예의 전당 헌액</p>}
+            <strong>{t(summary.position)} · {t("{from}–{to}년", { from: summary.start, to: summary.end })}</strong>
+            <p>{summaryParts.join(" · ")}</p>
+            {summary.hall && <p>{t("명예의 전당 헌액")}</p>}
           </div>
         </div>
-        {loading ? <p className="muted" role="status">상세 기록을 불러오고 있어요.</p> : !career ? (
-          <p className="muted" role={error ? "alert" : undefined}>{error ?? "이 커리어에는 요약만 남아 있어요."}</p>
+        {loading ? <p className="muted" role="status">{t("상세 기록을 불러오고 있어요.")}</p> : !career ? (
+          <p className="muted" role={error ? "alert" : undefined}>{t(error ?? "이 커리어에는 요약만 남아 있어요.")}</p>
         ) : <>
           <TrophyCabinet awards={getCabinetAwards(career)} />
-          {professional.length + amateur.length === 0 && <p className="muted">기록된 시즌이 없어요.</p>}
-          <ArchiveSeasons title="프로 시즌" seasons={professional} onSelect={selectSeason} />
-          <ArchiveSeasons title="아마추어 시즌" seasons={amateur} onSelect={selectSeason} />
+          {professional.length + amateur.length === 0 && <p className="muted">{t("기록된 시즌이 없어요.")}</p>}
+          <ArchiveSeasons title={t("프로 시즌")} seasons={professional} onSelect={selectSeason} />
+          <ArchiveSeasons title={t("아마추어 시즌")} seasons={amateur} onSelect={selectSeason} />
         </>}
       </>}
     </div>

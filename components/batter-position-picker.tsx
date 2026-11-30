@@ -2,6 +2,7 @@
 
 import Image from "next/image";
 import { useId, type CSSProperties } from "react";
+import { useLanguage } from "@/components/language-provider";
 
 export const BATTER_POSITIONS = [
   { value: "CF", label: "중견수", x: 50, y: 13, mobileY: 15 },
@@ -15,11 +16,12 @@ export const BATTER_POSITIONS = [
 ] as const;
 
 export function BatterPositionPicker({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+  const { language, t } = useLanguage();
   const group = useId();
   const selectedPosition = BATTER_POSITIONS.find(position => position.value === value);
 
   return <fieldset className="batter-position-picker">
-    <legend>포지션</legend>
+    <legend>{t("포지션")}</legend>
     <div className="batter-position-card">
       <div className="batter-position-field">
         <Image src="/batter-position-field.webp" alt="" fill sizes="(max-width: 480px) calc(100vw - 70px), 400px" unoptimized />
@@ -28,15 +30,15 @@ export function BatterPositionPicker({ value, onChange }: { value: string; onCha
           "--position-y": `${position.y}%`,
           "--mobile-position-y": `${position.mobileY}%`,
         } as CSSProperties}>
-          <input type="radio" name={group} value={position.value} aria-label={position.label}
+          <input type="radio" name={group} value={position.value} aria-label={t(position.label)}
             checked={value === position.value} onChange={() => onChange(position.value)} />
           <span className="batter-position-tile" aria-hidden="true">
             <strong>{position.value}</strong>
-            <span>{position.label}</span>
+            <span style={language === "en" ? { whiteSpace: "normal", textAlign: "center", fontSize: 11 } : undefined}>{t(position.label)}</span>
           </span>
         </label>)}
       </div>
-      {selectedPosition && <p className="batter-position-selected">{selectedPosition.label}</p>}
+      {selectedPosition && <p className="batter-position-selected">{t(selectedPosition.label)}</p>}
     </div>
   </fieldset>;
 }

@@ -23,6 +23,12 @@ const worker = {
         },
       };
     }
+    const country = request.cf?.country;
+    if (typeof country === "string" && request.headers.get("cf-ipcountry") !== country) {
+      const headers = new Headers(request.headers);
+      headers.set("cf-ipcountry", country);
+      request = new Request(request, { headers });
+    }
     return runWithConnectorBinding(binding, () => handler.fetch(request, env, ctx));
   },
 };

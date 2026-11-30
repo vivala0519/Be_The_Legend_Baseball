@@ -14,8 +14,9 @@ import type { KoreanHighSchoolCompetition, KoreanHighSchoolCompetitionId } from 
 import { getPostseasonGroup, playProPostseason, rankPostseasonStandings } from './pro-postseason';
 import type { PostseasonBracket, PostseasonStanding } from './pro-postseason';
 import { getInitialPostseasonSeriesCount, getPostseasonElimination, getPostseasonSeriesCount } from './postseason-progress';
+import { emptyFieldingStats, FIELDING_COUNT_KEYS, isFieldingPosition, postseasonFieldingStats, sumFieldingStats } from './fielding';
 import { DEFAULT_HAND_BY_ROLE, MAX_NEW_PLAYER_NAME_LENGTH, POSTSEASON_CHAMPIONSHIP_AWARD, isPostseasonChampionshipAward } from './game-types';
-import type { ActiveAmateurCareer, AmateurCompetitionResult, AmateurSeasonResult, Attributes, Career, CareerEvent, CareerTotals, CollegeAdmission, CreateCareerInput, DraftResult, GameSummary, AmateurCompetitionOutcome, LeagueId, NewsItem, Offer, Player, PostseasonPlayerGame, ProfessionalCareer, ProPostseasonResult, RegularSeasonMatchup, SeasonResult, StatRates, Stats } from './game-types';
+import type { ActiveAmateurCareer, AmateurCompetitionResult, AmateurSeasonResult, Attributes, Career, CareerEvent, CareerTotals, CollegeAdmission, CreateCareerInput, DraftResult, FieldingStats, GameSummary, AmateurCompetitionOutcome, InternationalAmateurSigning, LeagueId, NewsItem, Offer, Player, PostseasonPlayerGame, ProfessionalCareer, ProPostseasonResult, RegularSeasonMatchup, SeasonResult, StatRates, Stats } from './game-types';
 
 export * from './game-types';
 export const HALL_THRESHOLD = 350;
@@ -34,6 +35,7 @@ const FINAL_PRO_SEASON_AGE = 40;
 const LEGACY_AMATEUR_START_AGE = 16;
 const DRAFT_ROUNDS = 8;
 const DRAFT_CUTOFF = 58;
+const INTERNATIONAL_AMATEUR_COUNTRIES: ReadonlySet<AmateurCountry> = new Set(['KR', 'JP', 'TW']);
 const COLLEGE_ADMISSION_CUTOFFS = {
   standard: [42, 47],
   competitive: [49, 56],
@@ -59,7 +61,7 @@ const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n
 const rounded = (n: number, digits = 3) => Math.round(n * 10 ** digits) / 10 ** digits;
 const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 
-function getPositionCode(position: string) {
+export function getPositionCode(position: string) {
   const name = position.replace(/\s+/g, '').toUpperCase();
   return POSITION_CODES[name] ?? name;
 }
@@ -174,12 +176,29 @@ export function createCareer(input: CreateCareerInput): Career {
 }
 
 interface Runner { user: boolean; userPitcher: boolean; earned: boolean }
+interface PlayerDefense {
+  fielding: number;
+  arm: number;
+  tracking?: { stats: FieldingStats; random: Random; ballShare: number };
+}
 interface HalfContext {
   random: Random; stats: Stats; userBatting: boolean; userPitching: boolean;
-  defense?: { fielding: number; arm: number };
+  defense?: PlayerDefense;
   hitter: Attributes; pitcher: Attributes; bases: (Runner | null)[]; outs: number;
   runs: number; inning: number; aggressive: boolean;
 }
+
+const FIELDING_BALL_SHARES: Readonly<Record<string, number>> = {
+  C: .055, '1B': .115, '2B': .170, '3B': .135, SS: .210, LF: .095, CF: .130, RF: .090,
+};
+const OUTFIELD_POSITIONS = ['LF', 'CF', 'RF'];
+const INFIELD_POSITIONS = ['1B', '2B', '3B', 'SS'];
+const AVERAGE_FIELDER = 62;
+
+function creditDefensivePlay(stats: FieldingStats, success: boolean, averageChance: number, runValue: number) {
+  stats.runsSaved += (Number(success) - averageChance) * runValue;
+}
+
 function scoreRunner(context: HalfContext, runner: Runner, rbi: boolean) {
   context.runs++;
   if (runner.user) context.stats.r++;
@@ -190,7 +209,45 @@ function recordOut(context: HalfContext, count = 1) {
   const actual = Math.min(count, 3 - context.outs);
   context.outs += actual;
   if (context.userPitching) context.stats.outs += actual;
+  if (context.defense?.tracking) context.defense.tracking.stats.outs += actual;
 }
+
+function simulateCatcherPlay(context: HalfContext) {
+  const defense = context.defense;
+  const tracking = defense?.tracking;
+  if (!defense || tracking?.stats.position !== 'C') return;
+  const { stats, random } = tracking;
+  const { bases } = context;
+  const runner = bases[0];
+  if (runner && !bases[1] && random() < .085) {
+    const averageCaught = .24;
+    const caught = random() < clamp(averageCaught + (defense.arm - AVERAGE_FIELDER) * .006, .09, .52);
+    stats.stealAttempts++;
+    bases[0] = null;
+    if (caught) {
+      stats.caughtStealing++;
+      recordOut(context);
+    } else {
+      bases[1] = runner;
+    }
+    creditDefensivePlay(stats, caught, averageCaught, .62);
+  }
+  if (context.outs < 3 && bases.some(Boolean) && random() < .035) {
+    const averageBlock = .82;
+    const blocked = random() < clamp(averageBlock + (defense.fielding - AVERAGE_FIELDER) * .0035, .60, .96);
+    stats.blockingChances++;
+    creditDefensivePlay(stats, blocked, averageBlock, bases[2] ? .42 : .28);
+    if (blocked) {
+      stats.blocks++;
+    } else {
+      if (bases[2]) scoreRunner(context, bases[2], false);
+      bases[2] = bases[1];
+      bases[1] = bases[0];
+      bases[0] = null;
+    }
+  }
+}
+
 function plateAppearance(context: HalfContext, forcedHomeRun = false) {
   const { random, stats, hitter, pitcher } = context;
   const batterUser = context.userBatting;
@@ -202,7 +259,6 @@ function plateAppearance(context: HalfContext, forcedHomeRun = false) {
   const eye = hitter.eye ?? 57;
   const stuff = (pitcher.stuff + pitcher.velocity + pitcher.breaking) / 3;
   const control = pitcher.control;
-  const armStrength = (context.defense?.arm ?? 50) - 50;
   const strikeoutChance = clamp(.205 + (stuff - contact) * .0031, .075, .38);
   const walkChance = clamp(.077 + (eye - control) * .0019, .025, .17);
   const draw = random();
@@ -227,21 +283,50 @@ function plateAppearance(context: HalfContext, forcedHomeRun = false) {
     return;
   }
   const hitChance = clamp(.31 + (contact - (stuff * .55 + control * .45)) * .003 + (power - 55) * .0006, .19, .47);
-  if (forcedHomeRun || random() < hitChance) {
+  const hitRoll = forcedHomeRun ? 0 : random();
+  const tracking = context.defense?.tracking;
+  const fielder = tracking && tracking.random() < tracking.ballShare ? tracking.stats : undefined;
+  const difficultBall = !!fielder && Math.abs(hitRoll - hitChance) < .04;
+  const fielding = context.defense?.fielding ?? AVERAGE_FIELDER;
+  const arm = context.defense?.arm ?? AVERAGE_FIELDER;
+  const legacyArm = (context.defense?.arm ?? 50) - 50;
+  let reachedOnHit = hitRoll < hitChance;
+  if (tracking && fielder && difficultBall) {
+    const averageOut = .50;
+    const madeOut = tracking.random() < clamp(averageOut + (fielding - AVERAGE_FIELDER) * .009, .18, .88);
+    fielder.chances++;
+    creditDefensivePlay(fielder, madeOut, averageOut, .72);
+    if (madeOut) {
+      fielder.playsMade++;
+      recordOut(context);
+      return;
+    }
+    reachedOnHit = true;
+  }
+  if (forcedHomeRun || reachedOnHit) {
     if (batterUser) { stats.ab++; stats.h++; }
     if (pitcherUser) { stats.ab++; stats.ha++; }
     const extra = random();
     const hrShare = clamp(.085 + (power - 50) * .004, .025, .29);
-    const steps = forcedHomeRun || extra < hrShare ? 4 : extra < hrShare + .023 ? 3 : extra < hrShare + .23 ? 2 : 1;
+    const steps = difficultBall ? (extra < .20 ? 2 : 1) : forcedHomeRun || extra < hrShare ? 4 : extra < hrShare + .023 ? 3 : extra < hrShare + .23 ? 2 : 1;
     if (batterUser) { if (steps === 4) stats.hr++; else if (steps === 3) stats.triples++; else if (steps === 2) stats.doubles++; }
-    const advancePenalty = armStrength * .005;
+    const outfielder = fielder && OUTFIELD_POSITIONS.includes(fielder.position) ? fielder : undefined;
+    const advancePenalty = tracking ? (outfielder ? (arm - AVERAGE_FIELDER) * .005 : 0) : legacyArm * .005;
     const next: (Runner | null)[] = [null, null, null];
     for (let index = 2; index >= 0; index--) {
       const existing = context.bases[index];
       if (!existing) continue;
       let destination = index + steps;
-      if (steps === 1 && index === 1 && random() < clamp(.58 - advancePenalty, .20, .80)) destination = 3;
-      if (steps === 2 && index === 0 && random() < clamp(.50 - advancePenalty, .20, .80)) destination = 3;
+      const averageAdvance = steps === 1 && index === 1 ? .58 : steps === 2 && index === 0 ? .50 : 0;
+      if (averageAdvance) {
+        const advanced = random() < clamp(averageAdvance - advancePenalty, .20, .80);
+        if (advanced) destination = 3;
+        if (outfielder) {
+          outfielder.advanceOpportunities++;
+          if (!advanced) outfielder.advancesPrevented++;
+          creditDefensivePlay(outfielder, !advanced, 1 - averageAdvance, .55);
+        }
+      }
       if (destination >= 3) scoreRunner(context, existing, true);
       else { while (destination > 0 && next[destination]) destination--; next[destination] = existing; }
     }
@@ -253,6 +338,10 @@ function plateAppearance(context: HalfContext, forcedHomeRun = false) {
   if (sacFly) {
     if (batterUser) stats.sf++;
     if (pitcherUser) stats.sf++;
+    if (fielder && OUTFIELD_POSITIONS.includes(fielder.position)) {
+      fielder.chances++;
+      fielder.playsMade++;
+    }
     recordOut(context);
     scoreRunner(context, context.bases[2]!, true);
     context.bases[2] = null;
@@ -260,9 +349,18 @@ function plateAppearance(context: HalfContext, forcedHomeRun = false) {
   }
   if (batterUser) stats.ab++;
   if (pitcherUser) stats.ab++;
-  const fielding = context.defense?.fielding ?? 50;
-  const errorChance = clamp(.012 - (fielding - 50) * .00022, .003, .024);
-  if (random() < errorChance) {
+  const averageError = .012;
+  const errorChance = tracking
+    ? (fielder ? clamp(averageError - (fielding - AVERAGE_FIELDER) * .00028, .003, .026) : averageError)
+    : clamp(averageError - ((context.defense?.fielding ?? 50) - 50) * .00022, .003, .024);
+  const error = random() < errorChance;
+  if (fielder) {
+    fielder.chances++;
+    if (error) fielder.errors++;
+    else fielder.playsMade++;
+    creditDefensivePlay(fielder, !error, 1 - averageError, .72);
+  }
+  if (error) {
     runner.earned = false;
     if (context.bases[0]) {
       if (context.bases[1]) {
@@ -274,11 +372,21 @@ function plateAppearance(context: HalfContext, forcedHomeRun = false) {
     context.bases[0] = runner;
     return;
   }
-  const doublePlayChance = clamp(.12 + armStrength * .0022, .055, .24);
-  if (context.bases[0] && context.outs < 2 && random() < doublePlayChance) {
-    context.bases[0] = null;
-    recordOut(context, 2);
-    return;
+  if (context.bases[0] && context.outs < 2) {
+    const infielder = fielder && INFIELD_POSITIONS.includes(fielder.position) ? fielder : undefined;
+    const averageDoublePlay = .12;
+    const doublePlayBonus = tracking ? (infielder ? (arm - AVERAGE_FIELDER) * .0025 : 0) : legacyArm * .0022;
+    const doublePlay = random() < clamp(averageDoublePlay + doublePlayBonus, .055, .24);
+    if (infielder) {
+      infielder.doublePlayOpportunities++;
+      if (doublePlay) infielder.doublePlays++;
+      creditDefensivePlay(infielder, doublePlay, averageDoublePlay, .50);
+    }
+    if (doublePlay) {
+      context.bases[0] = null;
+      recordOut(context, 2);
+      return;
+    }
   }
   recordOut(context);
 }
@@ -319,6 +427,23 @@ function pitcherRecovery(player: Player) {
 
 interface PitchingWorkload { fatigue: number; previousGameDate?: number }
 
+function pitchingTargetOuts(stamina: number, roll: number, reliever: boolean, mlb: boolean): number {
+  if (reliever) {
+    if (!mlb) return 3 + Math.floor(roll * 4);
+    if (roll < .12) return 2;
+    if (roll < .84) return 3;
+    return roll < .98 ? 4 : 6;
+  }
+  if (!mlb) return clamp(Math.floor(12 + stamina * .09 + roll * 4), 12, 24);
+
+  // In 2025, MLB starters averaged 5.2 innings and finished six in 38.8% of starts.
+  const deepStartChance = clamp(.388 + (stamina - 85) * .004, .20, .55);
+  const shortStartShare = 1 - deepStartChance;
+  if (roll < shortStartShare) return 9 + Math.floor(roll / shortStartShare * 9);
+  const depth = (roll - shortStartShare) / deepStartChance;
+  return 18 + Math.floor(depth ** 2 * 7);
+}
+
 function simulateGame(career: Career, competition: Competition, number: number, random: Random, injuredGames: number,
   fixture?: GameFixture, pitchingWorkload?: PitchingWorkload): GameSummary {
   const opponentId = fixture?.opponentId ?? competition.opponentIds[Math.floor((number - 1) / 3) % competition.opponentIds.length];
@@ -326,6 +451,7 @@ function simulateGame(career: Career, competition: Competition, number: number, 
   const isBatter = career.player.role === 'batter';
   const isReliever = /RP|CP|불펜|마무리|중간/i.test(career.player.position);
   const isCloser = /CP|마무리/i.test(career.player.position);
+  const usesMlbWorkload = !isBatter && career.leagueId === 'MLB' && fixture?.trackPlayer !== false;
   const ovr = getOverall(career.player);
   const home = fixture?.home ?? Math.floor((number - 1) / 3) % 2 === 0;
   const baseRating = competition.rosterRating;
@@ -346,10 +472,11 @@ function simulateGame(career: Career, competition: Competition, number: number, 
   }
   const gameFatigue = isBatter ? career.fatigue : Math.min(95, career.fatigue + (pitchingWorkload?.fatigue ?? 0));
   const pitcherReadiness = 1 - Math.min(.45, Math.max(0, gameFatigue - 5) * .01);
+  const reliefAppearanceRate = usesMlbWorkload && !isCloser ? .64 : .72;
   const pitcherScheduled = !isBatter && available && (isReliever
-    ? number % 3 !== 0 && random() < .72 * opportunity * workloadPlan * pitcherReadiness
+    ? number % 3 !== 0 && random() < reliefAppearanceRate * opportunity * workloadPlan * pitcherReadiness
     : number % 5 === 1 && random() < Math.min(1, opportunity * 1.3 * workloadPlan * pitcherReadiness));
-  const targetOuts = isReliever ? isCloser ? 3 : 3 + Math.floor(random() * 4) : clamp(Math.floor(12 + career.player.attributes.stamina * .09 + random() * 4), 12, 24);
+  const targetOuts = isCloser ? 3 : pitchingTargetOuts(career.player.attributes.stamina, random(), isReliever, usesMlbWorkload);
   const pitchStartInning = isReliever ? isCloser ? 8 : 7 : 0;
   if (playerBats) stats.g = 1;
   let ours = 0, theirs = 0, ownLineup = Math.floor(random() * 9), enemyLineup = 0;
@@ -357,7 +484,13 @@ function simulateGame(career: Career, competition: Competition, number: number, 
   let relief: { entryLead: number; tyingRunInReach: boolean; keptLead: boolean; handedOff: boolean } | undefined;
   const fatiguePenalty = Math.max(0, gameFatigue - 45) / 12;
   const attributes = Object.fromEntries(Object.entries(career.player.attributes).map(([key, value]) => [key, value - fatiguePenalty]));
-  const playerDefense = playerBats ? { fielding: attributes.fielding, arm: attributes.arm } : undefined;
+  const position = playerBats && career.teamId !== null ? getPositionCode(career.player.position) : undefined;
+  const tracking = isFieldingPosition(position) ? {
+    stats: emptyFieldingStats(position),
+    random: randomGenerator({ seed: hash(`${career.seed}:${career.year}:${number}:${opponentId}:fielding`) }),
+    ballShare: FIELDING_BALL_SHARES[position],
+  } : undefined;
+  const playerDefense = playerBats ? { fielding: attributes.fielding, arm: attributes.arm, tracking } : undefined;
   const inningLimit = fixture?.inningLimit ?? (competition.allowsDraws ? 12 : 18);
   for (let inning = 0; inning < inningLimit; inning++) {
     for (const ownHalf of home ? [false, true] : [true, false]) {
@@ -371,6 +504,10 @@ function simulateGame(career: Career, competition: Competition, number: number, 
       };
       let safety = 0;
       while (context.outs < 3 && safety++ < 100) {
+        if (!ownHalf && position === 'C') {
+          simulateCatcherPlay(context);
+          if (context.outs === 3 || (inning >= 8 && !home && theirs + context.runs > ours)) break;
+        }
         context.userBatting = ownHalf && playerBats && ownLineup % 9 === 3;
         context.userPitching = !ownHalf && pitcherScheduled && inning >= pitchStartInning && stats.outs < targetOuts;
         if (context.userPitching) {
@@ -426,12 +563,39 @@ function simulateGame(career: Career, competition: Competition, number: number, 
     : stats.so >= 10 ? `${stats.so}탈삼진, 마운드를 지배하다` : stats.sv ? '마지막 아웃, 세이브를 챙겼어요'
       : stats.hld ? '리드를 지켜 홀드를 챙겼어요' : stats.w ? `${inningsLabel(stats.outs)}이닝 ${stats.er}자책, 승리투수`
         : stats.g ? `${inningsLabel(stats.outs)}이닝 ${stats.so}탈삼진` : '다음 등판을 준비합니다';
+  const defense = tracking?.stats;
+  if (defense) defense.runsSaved = rounded(defense.runsSaved);
   return { id: `${career.year}-${number}`, number, date: gameDate,
     opponentId, home, scoreFor: ours, scoreAgainst: theirs, result, stats, headline,
+    ...(defense && { defense }),
     ...(fixture?.competitionId && { competitionId: fixture.competitionId }) };
 }
 
-function seasonAwards(career: ProfessionalCareer, stats: Stats): string[] {
+function qualifiesForCyYoung(position: string, stats: Stats, era: number): boolean {
+  const code = getPositionCode(position);
+  if (code === 'RP') return stats.outs >= 70 * 3 && era <= 1.60 && stats.so >= 85 && (stats.hld ?? 0) >= 20;
+  if (code === 'CP') return stats.outs >= 55 * 3 && era <= 1.50 && stats.so >= 75 && stats.sv >= 25;
+  return stats.outs >= 180 * 3 && era <= 2.00 && stats.so >= 220;
+}
+
+const SILVER_SLUGGER_OPS: Readonly<Partial<Record<string, number>>> = {
+  C: .930, '2B': .950, SS: .950, '3B': .970, '1B': .990, OF: .990,
+};
+
+const GOLD_GLOVE_RUNS_SAVED: Readonly<Record<string, number>> = {
+  C: 14.5, '1B': 7.25, '2B': 12.25, '3B': 9.25, SS: 15.5, LF: 5.5, CF: 9.5, RF: 6,
+};
+
+function qualifiesForMlbGoldGlove(season: string, defense: FieldingStats, games: readonly GameSummary[]): boolean {
+  const { position, outs, runsSaved } = defense;
+  if (position === 'C') {
+    if (games.filter(game => game.defense?.position === 'C' && game.defense.outs > 0).length < 74) return false;
+  } else if (outs < 750 * 3) return false;
+  const rival = hash(`${season}:${position}:gold-glove-field`) / 4294967296;
+  return runsSaved >= rounded(GOLD_GLOVE_RUNS_SAVED[position] + rival * 4);
+}
+
+function seasonAwards(career: ProfessionalCareer, stats: Stats, games: readonly GameSummary[], defense?: FieldingStats): string[] {
   const rates = statsRates(stats), league = getLeague(career.leagueId), awards: string[] = [];
   // A strong season earns a nomination, not an automatic MVP every year. This
   // seeded benchmark stands in for the strongest opposing candidate that year.
@@ -440,6 +604,20 @@ function seasonAwards(career: ProfessionalCareer, stats: Stats): string[] {
     const mvpOps = 1.13 + (1 - league.level) * .45 + competition * .12;
     const qualified = stats.pa >= league.games * 2.3;
     if (stats.pa >= league.games * 2.8 && rates.ops >= mvpOps && (stats.hr >= league.games * .24 || rates.avg >= .365)) awards.push('MVP');
+    const awardSeason = league.id === 'MLB' ? `${career.year}:${getPostseasonGroup(league.id, career.teamId)}` : undefined;
+    if (awardSeason) {
+      if (stats.pa >= Math.round(league.games * 3.1)) {
+        const offensiveCompetition = hash(`${awardSeason}:hank-aaron-field`) / 4294967296;
+        if (rates.ops >= rounded(1.08 + offensiveCompetition * .08)) awards.push('행크 애런상');
+      }
+      const position = getPositionCode(career.player.position);
+      const category = ['LF', 'CF', 'RF'].includes(position) ? 'OF' : position;
+      const minimumOps = SILVER_SLUGGER_OPS[category];
+      if (minimumOps !== undefined && stats.pa >= (category === 'C' ? 400 : 450)) {
+        const positionCompetition = hash(`${awardSeason}:${category}:silver-slugger-field`) / 4294967296;
+        if (rates.ops >= rounded(minimumOps + positionCompetition * .05)) awards.push('실버슬러거');
+      }
+    }
     if (qualified && rates.avg >= .33) awards.push('타격왕');
     if (stats.hr >= league.games * .23) awards.push('홈런왕');
     if (stats.rbi >= league.games * .76) awards.push('타점왕');
@@ -449,10 +627,17 @@ function seasonAwards(career: ProfessionalCareer, stats: Stats): string[] {
     if (qualified && rates.obp >= .410) awards.push('출루율왕');
     if (qualified && rates.slg >= .620) awards.push('장타율왕');
     if (career.season === 1 && stats.pa >= 180 && rates.ops >= .72) awards.push('신인왕');
-    if (stats.pa >= 300 && getOverall(career.player) >= 82 && career.player.attributes.fielding >= 85) awards.push('골든글러브');
+    const winsGoldGlove = awardSeason
+      ? defense && qualifiesForMlbGoldGlove(awardSeason, defense, games)
+      : stats.pa >= 300 && getOverall(career.player) >= 82 && career.player.attributes.fielding >= 85;
+    if (winsGoldGlove) awards.push('골든글러브');
   } else {
     const qualified = stats.outs >= league.games * 2.7;
-    if (qualified && rates.era <= 2.65 - (1 - league.level) * .8 && stats.so >= league.games) awards.push(career.leagueId === 'MLB' ? '사이영상' : '최우수 투수');
+    if (career.leagueId === 'MLB') {
+      if (qualifiesForCyYoung(career.player.position, stats, rates.era)) awards.push('사이영상');
+    } else if (qualified && rates.era <= 2.65 - (1 - league.level) * .8 && stats.so >= league.games) {
+      awards.push('최우수 투수');
+    }
     if (qualified && rates.era <= 1.7 - (1 - league.level) * .65 + competition * .2 && stats.so >= league.games * 1.3) awards.push('MVP');
     if (stats.w >= league.games * .125) awards.push('다승왕');
     if (qualified && rates.era <= 2.5) awards.push('평균자책점 1위');
@@ -492,7 +677,9 @@ function growPlayer(career: Career, stats: Stats, gameCount: number, injuredGame
   const reliever = /RP|CP|불펜|마무리|중간/i.test(player.position);
   const closer = /CP|마무리/i.test(player.position);
   const workload = batter ? stats.pa : stats.outs;
-  const fullWorkloadPerGame = batter || !reliever ? 3.3 : closer ? 1 : 1.5;
+  const fullWorkloadPerGame = !batter && career.leagueId === 'MLB'
+    ? (reliever ? 1 : 2.4)
+    : (batter || !reliever ? 3.3 : closer ? 1 : 1.5);
   const participation = clamp(workload / (gameCount * fullWorkloadPerGame), 0, 1.15);
   const playingFactor = clamp((participation - .15) / .18, 0, 1) * (.60 + participation * .45);
 
@@ -956,15 +1143,18 @@ function playProfessionalSeason(career: ProfessionalCareer, competition: Competi
   });
 
   const { stats, wins, losses, draws, winRate } = summarizeGames(regularGames);
+  const defense = sumFieldingStats(regularGames);
   const rank = regularSeasonRank(standings, leagueId, teamId, bracket);
   const savedStandings = standings.map(({ teamId, wins, losses, draws, runsFor, runsAgainst, firstHalf, secondHalf }) => ({
     teamId, wins, losses, draws, runsFor, runsAgainst, firstHalf, secondHalf,
   }));
+  const postseasonDefense = postseasonFieldingStats(postseasonGames, bracket);
   const postseason: ProPostseasonResult = {
     ...bracket, standings: savedStandings, matchups: matchupRecords(standings),
     qualified: bracket.entries.some(entry => entry.teamId === teamId), stats: postseasonPlayerStats(postseasonGames, bracket), games: postseasonGames,
+    ...(postseasonDefense && { defense: postseasonDefense }),
   };
-  return { stats, games: regularGames, injuredGames, winRate, teamRecord: { wins, losses, draws, rank }, postseason };
+  return { stats, defense, games: regularGames, injuredGames, winRate, teamRecord: { wins, losses, draws, rank }, postseason };
 }
 
 interface LeagueStanding { id: string; points: number; runDifference: number; runs: number }
@@ -1389,10 +1579,54 @@ function recordDraft(career: ActiveAmateurCareer, season: AmateurSeasonResult, l
   event(career, draft.status === 'drafted' ? '신인 드래프트 지명' : '신인 드래프트 미지명', summary, 'development');
 }
 
+function internationalAmateurOfferCount(potential: number): number {
+  return potential < 90 ? 0 : Math.min(12, Math.floor(potential) - 87);
+}
+
+function createInternationalAmateurOffers(career: ActiveAmateurCareer, country: AmateurCountry): Offer[] {
+  if (career.player.age !== 19 || !INTERNATIONAL_AMATEUR_COUNTRIES.has(country)) return [];
+  const count = internationalAmateurOfferCount(career.player.potential);
+  if (!count) return [];
+
+  const candidates = teamsForLeague('MLB');
+  const random = randomGenerator({ seed: hash(`${career.id}:${career.year}:international-amateur`) });
+  return Array.from({ length: count }, () => {
+    const team = candidates.splice(Math.floor(random() * candidates.length), 1)[0];
+    return {
+      id: `amateur-mlb-${career.year}-${team.id}`, teamId: team.id, leagueId: 'MLB',
+      salary: INITIAL_SALARY.MLB, years: 1, role: '육성 선수',
+      description: '고교 졸업 후 MLB에서 첫 프로 시즌을 준비합니다.', isCurrent: false,
+    };
+  });
+}
+
+export function getPendingInternationalAmateurSigning(career: Career): InternationalAmateurSigning | undefined {
+  if (career.teamId !== null || career.phase !== 'offseason') return undefined;
+  const signing = career.amateur.history.at(-1)?.internationalSigning;
+  return signing?.decision ? undefined : signing;
+}
+
+export function declineInternationalAmateurOffers(input: Career): Career {
+  const career = clone(input);
+  if (career.teamId !== null || career.phase !== 'offseason') return career;
+  const result = career.amateur.history.at(-1);
+  const signing = result?.internationalSigning;
+  if (!result || !signing || signing.decision) return career;
+
+  const affiliation = getAmateurAffiliation(result.affiliationId);
+  if (!affiliation) throw new Error('드래프트 대상 리그를 확인할 수 없어요.');
+  signing.decision = { status: 'declined' };
+  const leagueId = AMATEUR_COUNTRIES[affiliation.country].leagueId;
+  event(career, 'MLB 제안 거절', `${leagueId} 신인 드래프트에 참가했어요.`, 'development');
+  recordDraft(career, result, leagueId);
+  recordCollegeAdmissions(career);
+  return career;
+}
+
 function migrateLegacyEntryOffers(career: ActiveAmateurCareer) {
   if (career.phase !== 'offseason' || !career.offers.length) return;
   const season = career.amateur.history.at(-1);
-  if (!season || season.draft) return;
+  if (!season || season.draft || season.internationalSigning) return;
 
   const leagueId = career.offers[0].leagueId;
   career.offers = [];
@@ -1492,8 +1726,16 @@ function simulateAmateurSeason(career: ActiveAmateurCareer, random: Random): Act
   updateCondition(career, stats, games.length, injuredGames, winRate, awards.length);
   career.phase = 'offseason';
   if (college || academicYear === config.seasons) {
-    recordDraft(career, result, config.leagueId);
-    recordCollegeAdmissions(career);
+    const offers = affiliation.kind === 'school' ? createInternationalAmateurOffers(career, affiliation.country) : [];
+    if (offers.length) {
+      result.internationalSigning = { offers };
+      const summary = `MLB ${offers.length}개 구단에서 입단을 제안했어요.`;
+      result.highlights.push(summary);
+      event(career, 'MLB 입단 제안', summary, 'development');
+    } else {
+      recordDraft(career, result, config.leagueId);
+      recordCollegeAdmissions(career);
+    }
   }
   return career;
 }
@@ -1508,9 +1750,9 @@ export function simulateSeason(input: Career): Career {
     games: league.games, rosterRating: 47 + league.level * 23, allowsDraws: league.id !== 'MLB',
   };
   const before = getOverall(career.player);
-  const { stats, games, injuredGames, winRate, teamRecord, postseason } = playProfessionalSeason(career, competition, random);
+  const { stats, defense, games, injuredGames, winRate, teamRecord, postseason } = playProfessionalSeason(career, competition, random);
   if (postseason.qualified) postseason.revealedSeriesCount = getInitialPostseasonSeriesCount(postseason, career.teamId);
-  const awards = seasonAwards(career, stats);
+  const awards = seasonAwards(career, stats, games, defense);
   const attributeGains = growPlayer(career, stats, league.games, injuredGames, random);
   const after = getOverall(career.player), rates = statsRates(stats);
   const highlights: string[] = [];
@@ -1531,7 +1773,8 @@ export function simulateSeason(input: Career): Career {
   ];
   const result: SeasonResult = { year: career.year, age: career.player.age, leagueId: career.leagueId, teamId: career.teamId,
     role: career.player.role, stats, overallBefore: before, overallAfter: after, attributeGains,
-    teamRecord, awards, highlights, news, games, salary: career.salary, injuredGames, championship: false, postseason };
+    teamRecord, awards, highlights, news, games, salary: career.salary, injuredGames, championship: false, postseason,
+    ...(defense && { defense }) };
   const oldTotals = careerTotals(career);
   career.history.push(result);
   career.awards.push(...awards.map(name => ({ year: career.year, leagueId: career.leagueId, name })));
@@ -1591,6 +1834,17 @@ function finishPostseason(career: ProfessionalCareer, season: SeasonResult, post
   }
 }
 
+function enterProfessional(career: ActiveAmateurCareer, { leagueId, teamId, salary, years }: Pick<Offer, 'leagueId' | 'teamId' | 'salary' | 'years'>, eventTitle = '프로 입단'): ProfessionalCareer {
+  const professional: ProfessionalCareer = {
+    ...career, leagueId, teamId, salary, contractYears: years,
+    amateur: { ...career.amateur, status: 'completed' },
+  };
+  prepareNextSeason(professional);
+  professional.season = 1;
+  event(professional, eventTitle, `${getTeam(teamId).name}에 입단해 ${getLeague(leagueId).name} 데뷔를 준비합니다.`, 'transfer');
+  return professional;
+}
+
 export function advanceOffseason(input: Career, selectionId?: string): Career {
   if (input.phase !== 'offseason' || hasPendingPostseason(input) || (input.teamId !== null && input.pendingTrade)) return clone(input);
   const career = clone(input);
@@ -1598,19 +1852,20 @@ export function advanceOffseason(input: Career, selectionId?: string): Career {
     migrateLegacyEntryOffers(career);
     recordCollegeAdmissions(career);
     const result = career.amateur.history.at(-1);
+    const signing = result?.internationalSigning;
+    if (result && signing && !signing.decision) {
+      const offer = signing.offers.find(candidate => candidate.id === selectionId);
+      if (!offer) return career;
+      signing.decision = { status: 'accepted', teamId: offer.teamId };
+      result.highlights.push(`${getTeam(offer.teamId).name}와 계약해 MLB에 직행했어요.`);
+      return enterProfessional(career, offer, 'MLB 직행');
+    }
     const draft = result?.draft;
     if (draft?.status === 'drafted') {
       const { teamId, leagueId, round } = draft;
       const overall = getOverall(career.player);
       const salary = Math.round(INITIAL_SALARY[leagueId] * (1 + Math.max(0, overall - 45) * .04 + (DRAFT_ROUNDS - round) * .02) / 100) * 100;
-      const professional: ProfessionalCareer = {
-        ...career, leagueId, teamId, salary, contractYears: round <= 3 ? 2 : 1,
-        amateur: { ...career.amateur, status: 'completed' },
-      };
-      prepareNextSeason(professional);
-      professional.season = 1;
-      event(professional, '프로 입단', `${getTeam(teamId).name}에 입단해 ${getLeague(leagueId).name} 데뷔를 준비합니다.`, 'transfer');
-      return professional;
+      return enterProfessional(career, { leagueId, teamId, salary, years: round <= 3 ? 2 : 1 });
     }
 
     const college = career.amateur.college;
@@ -1717,7 +1972,27 @@ function validStats(value: unknown, role: unknown) {
   return true;
 }
 
-function validSeason(value: Record<string, unknown>, role: unknown, attrs: string[], competition: Pick<Competition, 'opponentIds' | 'games' | 'allowsDraws'>, taggedCompetitions = false) {
+function validGameDefense(value: unknown, stats: Stats, position: string | undefined) {
+  if (value === undefined) return true;
+  if (!isFieldingPosition(position) || stats.g !== 1 || !isObject(value) || value.position !== position
+    || !FIELDING_COUNT_KEYS.every(key => finite(value[key], 0, 200000, true))
+    || !finite(value.runsSaved, -200000, 200000)) return false;
+  const defense = value as unknown as FieldingStats;
+  return defense.outs <= 18 * 3 && defense.runsSaved === rounded(defense.runsSaved)
+    && defense.playsMade + defense.errors <= defense.chances
+    && defense.doublePlays <= defense.doublePlayOpportunities
+    && defense.advancesPrevented <= defense.advanceOpportunities
+    && defense.caughtStealing <= defense.stealAttempts && defense.blocks <= defense.blockingChances
+    && (position === 'C' || (defense.stealAttempts === 0 && defense.blockingChances === 0));
+}
+
+function sameFieldingStats(expected: FieldingStats | undefined, stored: unknown) {
+  if (expected === undefined) return stored === undefined;
+  return isObject(stored) && stored.position === expected.position && stored.runsSaved === expected.runsSaved
+    && FIELDING_COUNT_KEYS.every(key => stored[key] === expected[key]);
+}
+
+function validSeason(value: Record<string, unknown>, role: unknown, attrs: string[], competition: Pick<Competition, 'opponentIds' | 'games' | 'allowsDraws'>, taggedCompetitions = false, defensePosition?: string) {
   const record = value.teamRecord;
   const gains = value.attributeGains;
   const stats = value.stats;
@@ -1738,13 +2013,14 @@ function validSeason(value: Record<string, unknown>, role: unknown, attrs: strin
       || (!taggedCompetitions && game.competitionId !== undefined)
       || !finite(game.number, 1, 200, true) || typeof game.opponentId !== 'string' || !competition.opponentIds.includes(game.opponentId)
       || typeof game.home !== 'boolean' || !finite(game.scoreFor, 0, 150, true) || !finite(game.scoreAgainst, 0, 150, true)
-      || !validStats(game.stats, role)) return false;
+      || !validStats(game.stats, role) || !validGameDefense(game.defense, game.stats as Stats, defensePosition)) return false;
     const expected = Number(game.scoreFor) > Number(game.scoreAgainst) ? 'W' : Number(game.scoreFor) < Number(game.scoreAgainst) ? 'L' : 'D';
     if (game.result !== expected || (!competition.allowsDraws && expected === 'D')) return false;
     addStats(aggregate, game.stats as Stats);
     results[expected]++;
   }
   return STAT_KEYS.every(key => aggregate[key] === ((stats as Stats)[key] ?? 0))
+    && sameFieldingStats(sumFieldingStats(value.games as GameSummary[]), value.defense)
     && results.W === record.wins && results.L === record.losses && results.D === record.draws;
 }
 
@@ -1805,7 +2081,7 @@ function sameBracketValue(expected: unknown, saved: unknown): boolean {
   return Object.entries(expected).every(([key, value]) => sameBracketValue(value, saved[key]));
 }
 
-function validProPostseason(season: SeasonResult, stored: unknown) {
+function validProPostseason(season: SeasonResult, stored: unknown, defensePosition?: string) {
   if (!isObject(stored) || !Array.isArray(stored.series) || stored.series.length > 32 || !Array.isArray(stored.games)
     || !stored.series.every(series => isObject(series) && Array.isArray(series.games) && series.games.length <= 64)
     || !validStats(stored.stats, season.role)) return false;
@@ -1843,7 +2119,8 @@ function validProPostseason(season: SeasonResult, stored: unknown) {
         || game.date !== gameDateLabel(postseasonDate(year, leagueId, dayOffset)) || game.home !== home
         || game.opponentId !== (home ? awayTeamId : homeTeamId) || game.scoreFor !== scoreFor || game.scoreAgainst !== scoreAgainst
         || game.result !== (scoreFor > scoreAgainst ? 'W' : scoreFor < scoreAgainst ? 'L' : 'D')
-        || !text(game.headline, 0, 500) || !validStats(game.stats, season.role)) throw new Error('Invalid postseason player game');
+        || !text(game.headline, 0, 500) || !validStats(game.stats, season.role)
+        || !validGameDefense(game.defense, game.stats as Stats, defensePosition)) throw new Error('Invalid postseason player game');
     }
     return { homeScore, awayScore };
   });
@@ -1856,6 +2133,7 @@ function validProPostseason(season: SeasonResult, stored: unknown) {
   if (cursor !== undefined && (!qualified || !finite(cursor, 0, seriesCount, true))) return false;
   const championshipRevealed = cursor === undefined || cursor === seriesCount;
   return STAT_KEYS.every(key => gameTotals[key] === (stats[key] ?? 0))
+    && sameFieldingStats(postseasonFieldingStats(savedGames as PostseasonPlayerGame[], reconstructed), stored.defense)
     && sameBracketValue(reconstructed, stored) && stored.qualified === qualified
     && season.teamRecord.rank === regularSeasonRank(standings, leagueId, teamId, reconstructed)
     && season.championship === (championshipRevealed && reconstructed.championId === teamId)
@@ -1997,6 +2275,29 @@ function validDraft(value: unknown, leagueId: LeagueId): value is DraftResult {
     && value.overallPick === (Number(value.round) - 1) * teams + Number(value.pick);
 }
 
+function validOffer(value: unknown): value is Offer {
+  return isObject(value) && text(value.id, 1, 100) && validTeam(value.teamId, value.leagueId)
+    && finite(value.salary, 0, 10000000) && finite(value.years, 1, 10, true)
+    && text(value.role, 1, 60) && text(value.description, 1, 500) && typeof value.isCurrent === 'boolean';
+}
+
+function validInternationalSigning(value: unknown, potential: number, year: number): value is NonNullable<AmateurSeasonResult['internationalSigning']> {
+  const offerCount = internationalAmateurOfferCount(potential);
+  if (!offerCount || !isObject(value) || !Array.isArray(value.offers) || value.offers.length !== offerCount) return false;
+  const teams = new Set<string>();
+  for (const offer of value.offers) {
+    if (!validOffer(offer) || offer.id !== `amateur-mlb-${year}-${offer.teamId}` || offer.leagueId !== 'MLB'
+      || offer.isCurrent || offer.salary <= 0 || offer.years !== 1 || offer.role !== '육성 선수' || teams.has(offer.teamId)) return false;
+    teams.add(offer.teamId);
+  }
+
+  const decision = value.decision;
+  return decision === undefined || (isObject(decision) && (
+    decision.status === 'declined' && decision.teamId === undefined
+    || decision.status === 'accepted' && typeof decision.teamId === 'string' && teams.has(decision.teamId)
+  ));
+}
+
 function validCollegeAdmissions(value: unknown, country: AmateurCountry): value is CollegeAdmission[] {
   const collegeIds = new Set(getCollegeAffiliations(country).map(college => college.id));
   return Array.isArray(value) && value.length > 0 && value.length <= collegeIds.size && value.every(admission => isObject(admission)
@@ -2005,7 +2306,7 @@ function validCollegeAdmissions(value: unknown, country: AmateurCountry): value 
       || admission.status === 'rejected' && (admission.reason === 'position' || admission.reason === 'performance')));
 }
 
-function validAmateurPath(input: Record<string, unknown>, role: unknown, attrs: string[], age: unknown, offers: Offer[], proHistory: SeasonResult[]) {
+function validAmateurPath(input: Record<string, unknown>, role: unknown, attrs: string[], age: unknown, potential: number, offers: Offer[], proHistory: SeasonResult[]) {
   const amateur = input.amateur;
   if (!isObject(amateur) || typeof amateur.affiliationId !== 'string' || !Array.isArray(amateur.history)) return false;
   const affiliation = getAmateurAffiliation(amateur.affiliationId);
@@ -2030,13 +2331,15 @@ function validAmateurPath(input: Record<string, unknown>, role: unknown, attrs: 
   const legacyOffers = input.teamId === null && input.phase === 'offseason' && offers.length > 0
     && new Set(offers.map(offer => offer.teamId)).size === offers.length
     && offers.every(offer => offer.leagueId === config.leagueId && !offer.isCurrent);
-  const legacy = college === undefined && played === schoolSeasons && isObject(graduation) && graduation.draft === undefined
+  const legacy = college === undefined && played === schoolSeasons && isObject(graduation)
+    && graduation.draft === undefined && graduation.internationalSigning === undefined
     && (input.teamId !== null || legacyOffers);
 
   const schoolCompetition = amateurCompetition(affiliation);
   const collegeCompetition = collegeAffiliation && amateurCompetition(collegeAffiliation);
   let lastDraft: DraftResult | undefined;
   let admissions: CollegeAdmission[] | undefined;
+  let signing: AmateurSeasonResult['internationalSigning'];
   let previousSeason: AmateurSeasonResult | undefined;
   for (const [index, season] of amateur.history.entries()) {
     const competition = index < schoolSeasons ? schoolCompetition : collegeCompetition;
@@ -2049,7 +2352,14 @@ function validAmateurPath(input: Record<string, unknown>, role: unknown, attrs: 
         if (!validKoreanHighSchoolSeason(season, role, attrs, competition)) return false;
       } else if (!validScheduledSeason(season, role, attrs, seasonAffiliation, index + 1, previousSeason)) return false;
     } else if (!validSeason(season, role, attrs, competition)) return false;
-    if (index < schoolSeasons - 1 || legacy) {
+    if (season.internationalSigning !== undefined) {
+      if (index !== schoolSeasons - 1 || season.age !== 19 || affiliation.kind !== 'school'
+        || !INTERNATIONAL_AMATEUR_COUNTRIES.has(affiliation.country)
+        || !validInternationalSigning(season.internationalSigning, potential, Number(season.year))) return false;
+      signing = season.internationalSigning;
+    }
+    const skippedDraft = index === schoolSeasons - 1 && signing && signing.decision?.status !== 'declined';
+    if (index < schoolSeasons - 1 || legacy || skippedDraft) {
       if (season.draft !== undefined) return false;
     } else {
       if ((index >= schoolSeasons && lastDraft?.status !== 'undrafted') || !validDraft(season.draft, config.leagueId)) return false;
@@ -2062,6 +2372,10 @@ function validAmateurPath(input: Record<string, unknown>, role: unknown, attrs: 
     previousSeason = season as unknown as AmateurSeasonResult;
   }
   if (collegeAffiliation && admissions && !admissions.some(admission => admission.status === 'accepted' && admission.affiliationId === collegeAffiliation.id)) return false;
+  if (signing && !signing.decision
+    && (input.teamId !== null || input.phase !== 'offseason' || played !== schoolSeasons || college !== undefined)) return false;
+  if (signing?.decision?.status === 'accepted'
+    && (input.teamId === null || played !== schoolSeasons || college !== undefined)) return false;
 
   if (input.teamId !== null) {
     if (amateur.status !== 'completed' || played < schoolSeasons
@@ -2069,8 +2383,15 @@ function validAmateurPath(input: Record<string, unknown>, role: unknown, attrs: 
     if (legacy) return true;
     if (college && college.year !== played - schoolSeasons) return false;
     const firstPro = proHistory[0] ?? input;
-    return lastDraft?.status === 'drafted' && firstPro.teamId === lastDraft.teamId && firstPro.leagueId === lastDraft.leagueId
-      && firstPro.year === FIRST_YEAR + played;
+    if (firstPro.year !== FIRST_YEAR + played) return false;
+    if (signing?.decision?.status === 'accepted') {
+      const acceptedTeam = signing.decision.teamId;
+      const acceptedOffer = signing.offers.find(offer => offer.teamId === acceptedTeam);
+      return acceptedOffer !== undefined && firstPro.leagueId === 'MLB' && firstPro.teamId === acceptedTeam
+        && firstPro.salary === acceptedOffer.salary && (proHistory[0]?.age ?? age) === startAge + played
+        && (proHistory.length > 0 || input.contractYears === acceptedOffer.years);
+    }
+    return lastDraft?.status === 'drafted' && firstPro.teamId === lastDraft.teamId && firstPro.leagueId === lastDraft.leagueId;
   }
 
   if (input.leagueId !== null || (!legacy && offers.length)
@@ -2100,6 +2421,7 @@ export function validateCareer(input: unknown): Career | null {
       || !text(p.position, 1, 16) || !text(p.hand, 1, 20) || !text(p.nationality, 1, 40) || !text(p.style, 1, 40)
       || !finite(p.age, input.teamId === null ? 0 : 18, 50, true) || !finite(p.potential, 45, 100) || !isObject(p.attributes)) return null;
     const attrs = p.role === 'batter' ? BATTER_ATTRIBUTES : PITCHER_ATTRIBUTES;
+    const defensePosition = p.role === 'batter' ? getPositionCode(normalizeBatterPosition(String(p.position))) : undefined;
     if (!attrs.every(key => finite((p.attributes as Record<string, unknown>)[key], 1, 100))) return null;
     const eliteCarry = p.eliteGrowthCarry;
     if (eliteCarry !== undefined && (p.potential !== 99 || input.teamId === null || !isObject(eliteCarry)
@@ -2120,10 +2442,10 @@ export function validateCareer(input: unknown): Career | null {
       previousYear = Number(value.year);
       const league = getLeague(value.leagueId as LeagueId);
       const opponentIds = teamsForLeague(league.id).filter(team => team.id !== value.teamId).map(team => team.id);
-      if (!validSeason(value, p.role, attrs, { opponentIds, games: league.games, allowsDraws: league.id !== 'MLB' })) return null;
+      if (!validSeason(value, p.role, attrs, { opponentIds, games: league.games, allowsDraws: league.id !== 'MLB' }, false, defensePosition)) return null;
       if (value.postseason !== undefined) {
         const season = value as unknown as SeasonResult;
-        if (!validProPostseason(season, value.postseason)) return null;
+        if (!validProPostseason(season, value.postseason, defensePosition)) return null;
         const postseason = season.postseason!;
         if (postseason.revealedSeriesCount !== undefined && postseason.revealedSeriesCount < getPostseasonSeriesCount(postseason)) {
           if (value !== input.history.at(-1) || input.phase !== 'offseason' || input.year !== season.year
@@ -2135,11 +2457,11 @@ export function validateCareer(input: unknown): Career | null {
     if (input.events.some(item => !isObject(item) || !text(item.id, 1, 100) || !finite(item.year, 2026, 2075, true) || !text(item.title, 1, 100) || !text(item.text, 1, 1000) || !['debut', 'milestone', 'award', 'transfer', 'injury', 'retirement', 'development'].includes(String(item.kind)))) return null;
     if (input.awards.some(item => !isObject(item) || !finite(item.year, 2026, 2075, true) || !LEAGUE_IDS.includes(item.leagueId as LeagueId)
       || !text(item.name, 1, 60) || (item.teamId !== undefined && !validTeam(item.teamId, item.leagueId)))) return null;
-    if (input.offers.some(item => !isObject(item) || !text(item.id, 1, 100) || !validTeam(item.teamId, item.leagueId) || !finite(item.salary, 0, 10000000) || !finite(item.years, 1, 10, true) || !text(item.role, 1, 60) || !text(item.description, 1, 500) || typeof item.isCurrent !== 'boolean')) return null;
+    if (!input.offers.every(validOffer)) return null;
     if (input.phase === 'retired' && (!isObject(input.retirement) || typeof input.retirement.hallOfFame !== 'boolean' || !text(input.retirement.title, 1, 100)
       || !text(input.retirement.summary, 1, 1000) || !finite(input.retirement.score, 0, 10000) || !['legend', 'star', 'veteran', 'journey'].includes(String(input.retirement.tier))
       || (input.retirement.reason !== undefined && input.retirement.reason !== 'voluntary'))) return null;
-    if (input.amateur !== undefined && !validAmateurPath(input, p.role, attrs, p.age, input.offers as Offer[], input.history as SeasonResult[])) return null;
+    if (input.amateur !== undefined && !validAmateurPath(input, p.role, attrs, p.age, Number(p.potential), input.offers, input.history as SeasonResult[])) return null;
     if (input.teamId === null) {
       if (input.amateur === undefined) return null;
     } else if (!validTeam(input.teamId, input.leagueId) || (input.phase === 'offseason' && (!input.history.length

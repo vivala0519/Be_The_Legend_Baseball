@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { ChevronRight, Trophy } from "lucide-react";
 import { TeamMark } from "@/components/game-ui";
+import { useLanguage } from "@/components/language-provider";
 import { getTeam } from "@/lib/leagues";
 import { getPostseasonElimination, getPostseasonProgress } from "@/lib/postseason-progress";
 import type { PostseasonSeriesPreview } from "@/lib/postseason-progress";
@@ -15,26 +16,28 @@ function SeriesTeam({ id, entry, wins, advantage, winner }: {
   advantage?: number;
   winner?: boolean;
 }) {
+  const { t } = useLanguage();
   if (!id) return <span className="postseason-series-team postseason-team-pending">
     <span className="postseason-team-placeholder" aria-hidden="true" />
-    <span className="postseason-team-name">미정</span>
+    <span className="postseason-team-name">{t("미정")}</span>
   </span>;
   const team = getTeam(id);
   return <span className={`postseason-series-team${winner ? " is-winner" : ""}`}>
     <TeamMark id={id} />
     <span className="postseason-team-name">
-      {entry && <small aria-label={`${entry.seed}번 시드`}>{entry.seed}</small>}
-      <span title={team.name}>{team.shortName}</span>
+      {entry && <small aria-label={t("{seed}번 시드", { seed: entry.seed })}>{entry.seed}</small>}
+      <span title={t(team.name)}>{t(team.shortName)}</span>
     </span>
-    {!!advantage && <small className="postseason-advantage">{advantage}승 선반영</small>}
-    {wins !== undefined && <b aria-label={`${wins}승${winner ? ", 시리즈 승리" : ""}`}>{wins}</b>}
+    {!!advantage && <small className="postseason-advantage">{t("{wins}승 선반영", { wins: advantage })}</small>}
+    {wins !== undefined && <b aria-label={t(winner ? "{wins}승, 시리즈 승리" : "{wins}승", { wins })}>{wins}</b>}
   </span>;
 }
 
 function SeriesMatchup({ matchup, seedByTeam }: { matchup: PostseasonSeriesPreview; seedByTeam: Map<string, PostseasonSeed> }) {
+  const { t } = useLanguage();
   const { teamAId, teamBId, startWinsA, startWinsB, result } = matchup;
   return <>
-    {matchup.group && <span className="postseason-series-group">{matchup.group}</span>}
+    {matchup.group && <span className="postseason-series-group">{t(matchup.group)}</span>}
     <SeriesTeam id={teamAId} wins={result?.winsA} advantage={startWinsA}
       entry={teamAId ? seedByTeam.get(teamAId) : undefined} winner={!!result && result.winnerId === teamAId} />
     <SeriesTeam id={teamBId} wins={result?.winsB} advantage={startWinsB}
@@ -43,32 +46,33 @@ function SeriesMatchup({ matchup, seedByTeam }: { matchup: PostseasonSeriesPrevi
 }
 
 function SeriesGames({ series, showWinner = false, elimination = false }: { series: PostseasonSeries; showWinner?: boolean; elimination?: boolean }) {
-  const name = [series.group, series.name].filter(Boolean).join(" · ");
+  const { t } = useLanguage();
+  const name = series.group ? `${t(series.group)} · ${t(series.name)}` : t(series.name);
   const winner = getTeam(series.winnerId);
   const loser = getTeam(series.winnerId === series.teamAId ? series.teamBId : series.teamAId);
   const [winnerWins, loserWins] = series.winnerId === series.teamAId ? [series.winsA, series.winsB] : [series.winsB, series.winsA];
-  return <section className="postseason-section" aria-label={`${name} 경기 결과`}>
-    <h3>시리즈 경기 결과 <small>{name}</small></h3>
+  return <section className="postseason-section" aria-label={t("{name} 경기 결과", { name })}>
+    <h3>{t("시리즈 경기 결과")} <small>{name}</small></h3>
     {(showWinner || elimination) && <div className="postseason-series-result" aria-live="polite">
       <TeamMark id={elimination ? loser.id : winner.id} />
       {elimination
-        ? <span><strong>{loser.name} 탈락</strong><small>{winner.name} 상대 {loserWins}승 {winnerWins}패</small></span>
-        : <span><strong>{winner.name} 승리</strong><small>{loser.name} 상대 {winnerWins}승 {loserWins}패</small></span>}
+        ? <span><strong>{t("{name} 탈락", { name: t(loser.name) })}</strong><small>{t("{name} 상대 {wins}승 {losses}패", { name: t(winner.name), wins: loserWins, losses: winnerWins })}</small></span>
+        : <span><strong>{t("{name} 승리", { name: t(winner.name) })}</strong><small>{t("{name} 상대 {wins}승 {losses}패", { name: t(loser.name), wins: winnerWins, losses: loserWins })}</small></span>}
     </div>}
     <div className="table-scroll"><table>
-      <thead><tr><th scope="col">경기</th><th scope="col">원정팀</th><th scope="col">스코어</th><th scope="col">홈팀</th></tr></thead>
+      <thead><tr><th scope="col">{t("경기")}</th><th scope="col">{t("원정팀")}</th><th scope="col">{t("스코어")}</th><th scope="col">{t("홈팀")}</th></tr></thead>
       <tbody>{series.games.map(game => {
         const away = getTeam(game.awayTeamId);
         const home = getTeam(game.homeTeamId);
         return <tr key={game.gameNumber}>
-          <td>{game.gameNumber}차전</td>
-          <td><span className="table-team"><TeamMark id={away.id} />{away.shortName}</span></td>
+          <td>{t("{number}차전", { number: game.gameNumber })}</td>
+          <td><span className="table-team"><TeamMark id={away.id} />{t(away.shortName)}</span></td>
           <td className="postseason-score">
             {game.awayScore > game.homeScore ? <strong>{game.awayScore}</strong> : game.awayScore}{" : "}
             {game.homeScore > game.awayScore ? <strong>{game.homeScore}</strong> : game.homeScore}
-            {game.homeScore === game.awayScore && <small>무승부</small>}
+            {game.homeScore === game.awayScore && <small>{t("무승부")}</small>}
           </td>
-          <td><span className="table-team"><TeamMark id={home.id} />{home.shortName}</span></td>
+          <td><span className="table-team"><TeamMark id={home.id} />{t(home.shortName)}</span></td>
         </tr>;
       })}</tbody>
     </table></div>
@@ -80,6 +84,7 @@ export function PostseasonBracketView({ bracket, playerTeamId, progress }: {
   playerTeamId: string;
   progress?: { revealedSeriesCount: number; onAdvance?: () => void };
 }) {
+  const { t } = useLanguage();
   const { series, entries, championId, latestSeries, nextSeries, revealedSeries, revealedCount, totalSeries } =
     getPostseasonProgress(bracket, progress?.revealedSeriesCount);
   const [selection, setSelection] = useState<{ id: string; revealedCount: number }>();
@@ -102,27 +107,27 @@ export function PostseasonBracketView({ bracket, playerTeamId, progress }: {
     {progress?.onAdvance && eliminationSeries && selectedResult}
     {championId && <div className="postseason-champion">
       <TeamMark id={championId} />
-      <span><small>포스트시즌 우승</small><strong>{getTeam(championId).name}</strong></span>
+      <span><small>{t("포스트시즌 우승")}</small><strong>{t(getTeam(championId).name)}</strong></span>
       <Trophy size={20} aria-hidden="true" />
     </div>}
     {nextSeries && progress?.onAdvance && <div className="postseason-reveal-action">
       <div>
-        <small>다음 시리즈 · {revealedCount + 1}/{totalSeries}</small>
-        <strong>{[nextSeries.group, nextSeries.name].filter(Boolean).join(" · ")}</strong>
+        <small>{t("다음 시리즈")} · {revealedCount + 1}/{totalSeries}</small>
+        <strong>{nextSeries.group ? `${t(nextSeries.group)} · ${t(nextSeries.name)}` : t(nextSeries.name)}</strong>
         <span className="postseason-next-teams">
-          {nextSeries.teamAId ? getTeam(nextSeries.teamAId).name : "미정"} vs {nextSeries.teamBId ? getTeam(nextSeries.teamBId).name : "미정"}
+          {t(nextSeries.teamAId ? getTeam(nextSeries.teamAId).name : "미정")} vs {t(nextSeries.teamBId ? getTeam(nextSeries.teamBId).name : "미정")}
         </span>
       </div>
       <button type="button" className="button primary small-button" onClick={progress.onAdvance}>
-        시리즈 진행 <ChevronRight size={16} aria-hidden="true" />
+        {t("시리즈 진행")} <ChevronRight size={16} aria-hidden="true" />
       </button>
     </div>}
     {progress?.onAdvance && !eliminationSeries && selectedResult}
-    <section className="postseason-section" aria-label="포스트시즌 대진표">
-      <h3>포스트시즌 대진표</h3>
+    <section className="postseason-section" aria-label={t("포스트시즌 대진표")}>
+      <h3>{t("포스트시즌 대진표")}</h3>
       <div className="postseason-bracket">
         {Array.from(rounds, ([name, matchups]) => <div className="postseason-round" key={name}>
-          <h4>{name}</h4>
+          <h4>{t(name)}</h4>
           {matchups.map(matchup => matchup.result ? <button
               key={matchup.id}
               type="button"

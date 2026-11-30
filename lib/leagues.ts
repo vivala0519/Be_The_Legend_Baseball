@@ -59,7 +59,7 @@ export const TEAMS: Team[] = [
   team("NPB", "seibu", "사이타마 세이부 라이온스", "세이부", "도코로자와", "#244C70"),
   team("NPB", "lotte", "지바 롯데 마린스", "지바 롯데", "지바", "#454A50"),
 
-  team("MLB", "lad", "로스앤젤레스 다저스", "LAD", "로스앤젤레스", "#1767B2"),
+  team("MLB", "lad", "LA 다저스", "LAD", "로스앤젤레스", "#1767B2"),
   team("MLB", "nyy", "뉴욕 양키스", "NYY", "뉴욕", "#19324B"),
   team("MLB", "nym", "뉴욕 메츠", "NYM", "뉴욕", "#1C63A2"),
   team("MLB", "bos", "보스턴 레드삭스", "BOS", "보스턴", "#B42B38"),
@@ -73,7 +73,7 @@ export const TEAMS: Team[] = [
   team("MLB", "min", "미네소타 트윈스", "MIN", "미니애폴리스", "#394C75"),
   team("MLB", "ath", "애슬레틱스", "ATH", "웨스트새크라멘토", "#237A55"),
   team("MLB", "hou", "휴스턴 애스트로스", "HOU", "휴스턴", "#DF6D2D"),
-  team("MLB", "laa", "로스앤젤레스 에인절스", "LAA", "애너하임", "#B7243D"),
+  team("MLB", "laa", "LA 에인절스", "LAA", "애너하임", "#B7243D"),
   team("MLB", "sea", "시애틀 매리너스", "SEA", "시애틀", "#227478"),
   team("MLB", "tex", "텍사스 레인저스", "TEX", "알링턴", "#2D5F9E"),
   team("MLB", "atl", "애틀랜타 브레이브스", "ATL", "애틀랜타", "#AD3040"),

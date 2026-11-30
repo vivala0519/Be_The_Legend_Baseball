@@ -5,12 +5,14 @@ import { ArrowLeft, Check, Shuffle } from "lucide-react";
 import { BATTER_POSITIONS, BatterPositionPicker } from "@/components/batter-position-picker";
 import { AmateurMark, Avatar, Modal, PITCHING_DELIVERY_OPTIONS, getPlayerHandLabel } from "@/components/game-ui";
 import { AffiliationPicker, CreatorSelect } from "@/components/creator-pickers";
+import { useLanguage } from "@/components/language-provider";
 import { AMATEUR_COUNTRIES, AMATEUR_COUNTRY_CODES, getAmateurAffiliations, type AmateurCountry } from "@/lib/amateur";
 import { getAmateurMark } from "@/lib/amateur-marks";
 import { getBatterAvatarOptions, getPitcherAvatarOptions } from "@/lib/avatars";
 import { ATTRIBUTE_LABELS, BATTER_ATTRIBUTES, PITCHER_ATTRIBUTES, createCareer, getOverall } from "@/lib/game";
 import { DEFAULT_HAND_BY_ROLE, MAX_NEW_PLAYER_NAME_LENGTH, type CreateCareerInput, type PlayerRole } from "@/lib/game-types";
 import { getLeague, teamsForLeague, type LeagueId } from "@/lib/leagues";
+import { affiliationName } from "@/lib/i18n";
 
 interface CreatorProps {
   initialLeague: LeagueId;
@@ -26,7 +28,7 @@ interface RoleSelections {
   training: string[];
 }
 
-const PITCHER_POSITIONS = [
+export const PITCHER_POSITIONS = [
   { value: "SP", label: "선발" }, { value: "RP", label: "불펜" }, { value: "CP", label: "마무리" },
 ] as const;
 const BATTING_HAND_OPTIONS = ["좌타", "양타", "우타"].map(value => ({ value, label: value }));
@@ -60,17 +62,18 @@ function CreatorChoiceGroup({ label, name, value, options, onChange, columns }: 
   onChange: (value: string) => void;
   columns?: 2 | 3;
 }) {
+  const { t } = useLanguage();
   const labelId = `${name}-label`;
 
   return <div className="creator-choice-group" role="radiogroup" aria-labelledby={labelId}>
-    <div className="creator-selection-label" id={labelId}>{label}</div>
+    <div className="creator-selection-label" id={labelId}>{t(label)}</div>
     <div className={columns ? "creator-choice-list compact" : "creator-choice-list"}
       style={columns ? { gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` } : undefined}>
       {options.map(option => <label className="creator-choice" key={option.value}>
         <input className="sr-only" type="radio" name={name} value={option.value}
           checked={value === option.value} onChange={() => onChange(option.value)} />
         <span className="creator-choice-tile">
-          {option.label}
+          {t(option.label)}
           {!columns && <span className="creator-choice-check" aria-hidden="true">
             {value === option.value && <Check size={12} strokeWidth={3} />}
           </span>}
@@ -107,11 +110,12 @@ function CreatorAvatarPicker({ options, avatar, role, onChange }: {
   role: PlayerRole;
   onChange: (avatar: number) => void;
 }) {
+  const { t } = useLanguage();
   const group = useId();
   const labelId = `${group}-label`;
 
   return <div className="creator-avatar-picker" role="radiogroup" aria-labelledby={labelId}>
-    <div className="creator-selection-label" id={labelId}>선수 아바타</div>
+    <div className="creator-selection-label" id={labelId}>{t("선수 아바타")}</div>
     <div className="creator-avatar-options" style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)" }}>
       {options.map((option, index) => <label className="creator-avatar-option" key={option.id}>
         <input className="sr-only" type="radio" name={group} value={option.id} checked={avatar === option.id}
@@ -120,13 +124,14 @@ function CreatorAvatarPicker({ options, avatar, role, onChange }: {
           <Avatar avatar={option.id} small />
           {avatar === option.id && <span className="creator-avatar-check"><Check size={12} strokeWidth={3} /></span>}
         </span>
-        <span className="sr-only">{role === "batter" ? `${index % 2 === 0 ? "수비" : "타격"} · ` : ""}{option.label}</span>
+        <span className="sr-only">{role === "batter" ? `${t(index % 2 === 0 ? "수비" : "타격")} · ` : ""}{t(option.label)}</span>
       </label>)}
     </div>
   </div>;
 }
 
 export default function Creator({ initialLeague, onClose, onCreate, hasCareer }: CreatorProps) {
+  const { language, t } = useLanguage();
   const id = useId();
   const nameRef = useRef<HTMLInputElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
@@ -229,28 +234,28 @@ export default function Creator({ initialLeague, onClose, onCreate, hasCareer }:
 
   return <section className={`creator-screen creator-step-${step}`}>
     <header className="creator-header">
-      <button type="button" className="icon-btn creator-back" onClick={() => step === 0 ? onClose() : toStep(step - 1)} aria-label={step === 0 ? "처음으로" : "이전 단계"}><ArrowLeft size={23} /></button>
-      <ol className="creator-dots" aria-label="선수 생성 단계">
-        {STEP_NAMES.map((label, index) => <li key={label} className={index <= step ? "active" : ""} aria-current={step === index ? "step" : undefined}><span className="sr-only">{label}{index === step ? " (현재 단계)" : ""}</span></li>)}
+      <button type="button" className="icon-btn creator-back" onClick={() => step === 0 ? onClose() : toStep(step - 1)} aria-label={t(step === 0 ? "처음으로" : "이전 단계")}><ArrowLeft size={23} /></button>
+      <ol className="creator-dots" aria-label={t("선수 생성 단계")}>
+        {STEP_NAMES.map((label, index) => <li key={label} className={index <= step ? "active" : ""} aria-current={step === index ? "step" : undefined}><span className="sr-only">{t(label)}{index === step ? ` (${t("현재 단계")})` : ""}</span></li>)}
       </ol>
-      {step === 0 && <button type="button" className="text-button creator-random" onClick={randomName}><Shuffle size={15} />랜덤</button>}
+      {step === 0 && <button type="button" className="text-button creator-random" onClick={randomName}><Shuffle size={15} />{t("랜덤")}</button>}
     </header>
 
     <form onSubmit={event => { event.preventDefault(); nextStep(); }} noValidate>
       <div className={showStepAction ? "creator-content" : "creator-content creator-content-without-action"} ref={contentRef}>
         <div className="creator-heading">
-          <p>{step === 0 ? `${country.startAge}세 · 아마추어 ${ROLE_LABELS[role]}` : step === 1 ? `${name} · ${positionName}` : `${styleName} · OVR ${getOverall(selected.player)}`}</p>
-          <h1 className={step === 0 ? "max-[641px]:sr-only" : undefined}>{step === 0 ? "어떤 선수로 살아볼까요?" : step === 1 ? <>플레이 스타일을<br />골라 주세요</> : <>집중해서 키울 능력치를<br />골라 주세요</>}</h1>
-          {step === 1 && <p>세 후보 모두 OVR 45에서 시작하고, 능력치 분포만 달라요.</p>}
-          {step === 2 && <p>최대 2개까지 고를 수 있어요. 고른 능력치에 훈련을 집중합니다.</p>}
+          <p>{step === 0 ? t("{age}세 · 아마추어 {role}", { age: country.startAge, role: t(ROLE_LABELS[role]) }) : step === 1 ? `${name} · ${t(positionName)}` : `${t(styleName)} · OVR ${getOverall(selected.player)}`}</p>
+          <h1 className={step === 0 ? "max-[641px]:sr-only" : undefined}>{t(step === 0 ? "어떤 선수로 살아볼까요?" : step === 1 ? "플레이 스타일을 골라 주세요" : "집중해서 키울 능력치를 골라 주세요")}</h1>
+          {step === 1 && <p>{t("세 후보 모두 OVR 45에서 시작하고, 능력치 분포만 달라요.")}</p>}
+          {step === 2 && <p>{t("최대 2개까지 고를 수 있어요. 고른 능력치에 훈련을 집중합니다.")}</p>}
         </div>
 
         {step === 0 && <fieldset className="creator-role-field">
-          <legend className="sr-only">선수 유형</legend>
+          <legend className="sr-only">{t("선수 유형")}</legend>
           <div className="segmented">
             {(["batter", "pitcher"] as const).map(option => <button type="button" key={option}
               className={role === option ? "selected" : ""} aria-pressed={role === option} onClick={() => changeRole(option)}>
-              {ROLE_LABELS[option]}
+              {t(ROLE_LABELS[option])}
             </button>)}
           </div>
         </fieldset>}
@@ -272,7 +277,7 @@ export default function Creator({ initialLeague, onClose, onCreate, hasCareer }:
 
         {step === 0 && <div className="creator-profile-form">
           <div className="creator-profile-identity">
-            <label className="field-label" htmlFor={`${id}-name`}>이름<input id={`${id}-name`} ref={nameRef} maxLength={MAX_NEW_PLAYER_NAME_LENGTH} required autoComplete="off" value={name} onChange={event => { setName(event.target.value); setError(""); }} placeholder=" " aria-invalid={!!error && !name.trim()} aria-describedby={error ? `${id}-error` : undefined} /></label>
+            <label className="field-label" htmlFor={`${id}-name`}>{t("이름")}<input id={`${id}-name`} ref={nameRef} maxLength={MAX_NEW_PLAYER_NAME_LENGTH} required autoComplete="off" value={name} onChange={event => { setName(event.target.value); setError(""); }} placeholder=" " aria-invalid={!!error && !name.trim()} aria-describedby={error ? `${id}-error` : undefined} /></label>
             <CreatorSelect label="국적" value={nationalityCode} options={NATIONALITY_OPTIONS} onChange={value => {
               if (value === nationalityCode) return;
               setNationalityCode(value as AmateurCountry);
@@ -282,38 +287,38 @@ export default function Creator({ initialLeague, onClose, onCreate, hasCareer }:
           </div>
           <AffiliationPicker key={nationalityCode} label={affiliationLabel} choices={affiliations} selected={affiliation}
             describedBy={`${id}-amateur-route`} onChange={value => { setAffiliationId(value); setError(""); }} />
-          <p className="muted small" id={`${id}-amateur-route`}>{country.startAge + country.seasons - 1}세 시즌을 마치면 {proLeague.name} 신인 드래프트에 참가해요. 미지명되면 대학별 합격 결과를 확인해요.</p>
+          <p className="muted small" id={`${id}-amateur-route`}>{t("{age}세 시즌을 마치면 {league} 신인 드래프트에 참가해요. 미지명되면 대학별 합격 결과를 확인해요.", { age: country.startAge + country.seasons - 1, league: t(proLeague.name) })}</p>
         </div>}
 
-        {step === 1 && <div className="creator-style-cards" aria-label="플레이 스타일">
+        {step === 1 && <div className="creator-style-cards" aria-label={t("플레이 스타일")}>
           {candidates.map(candidate => <button type="button" key={candidate.id} className={`creator-style-card ${style === candidate.id ? "selected" : ""}`} aria-pressed={style === candidate.id} onClick={() => updateSelections({ style: candidate.id })}>
             <span className="creator-style-radio" aria-hidden="true">{style === candidate.id && <Check size={16} />}</span>
-            <strong>{candidate.name}</strong><p>{candidate.description}</p>
-            <span className="creator-style-badges">{candidate.targets.map(key => <span key={key}>{ATTRIBUTE_LABELS[key]} {Math.round(candidate.player.attributes[key])}</span>)}</span>
-            {style === candidate.id && <span className="creator-style-attributes">{attributes.map(key => <span className="creator-attribute-row" key={key}><span>{ATTRIBUTE_LABELS[key]}</span><span className="creator-attribute-track"><i style={{ width: `${candidate.player.attributes[key]}%` }} /></span><b>{Math.round(candidate.player.attributes[key])}</b></span>)}</span>}
+            <strong>{t(candidate.name)}</strong><p>{t(candidate.description)}</p>
+            <span className="creator-style-badges">{candidate.targets.map(key => <span key={key}>{t(ATTRIBUTE_LABELS[key])} {Math.round(candidate.player.attributes[key])}</span>)}</span>
+            {style === candidate.id && <span className="creator-style-attributes">{attributes.map(key => <span className="creator-attribute-row" key={key}><span>{t(ATTRIBUTE_LABELS[key])}</span><span className="creator-attribute-track"><i style={{ width: `${candidate.player.attributes[key]}%` }} /></span><b>{Math.round(candidate.player.attributes[key])}</b></span>)}</span>}
           </button>)}
         </div>}
 
         {step === 2 && <div className="creator-training-step">
-          <div className="creator-training-options" aria-label="집중 육성">
-            {attributes.map(key => <button type="button" className={`creator-training-card ${training.includes(key) ? "selected" : ""}`} key={key} aria-pressed={training.includes(key)} onClick={() => toggleTraining(key)}><span>{ATTRIBUTE_LABELS[key]}</span><strong>{Math.round(selected.player.attributes[key])}</strong><span className="creator-training-check" aria-hidden="true">{training.includes(key) && <Check size={16} />}</span></button>)}
+          <div className="creator-training-options" aria-label={t("집중 육성")}>
+            {attributes.map(key => <button type="button" className={`creator-training-card ${training.includes(key) ? "selected" : ""}`} key={key} aria-pressed={training.includes(key)} onClick={() => toggleTraining(key)}><span>{t(ATTRIBUTE_LABELS[key])}</span><strong>{Math.round(selected.player.attributes[key])}</strong><span className="creator-training-check" aria-hidden="true">{training.includes(key) && <Check size={16} />}</span></button>)}
           </div>
-          {hasCareer && <p className="muted small creator-archive-note">현재 커리어는 보관함에 남긴 뒤 새 선수를 만듭니다.</p>}
+          {hasCareer && <p className="muted small creator-archive-note">{t("현재 커리어는 보관함에 남긴 뒤 새 선수를 만듭니다.")}</p>}
         </div>}
 
-        {error && <p className="form-error" id={`${id}-error`} role="alert">{error}</p>}
+        {error && <p className="form-error" id={`${id}-error`} role="alert">{t(error)}</p>}
       </div>
       {showStepAction && <div className="creator-bottom">
-        <button type="submit" className="button primary creator-submit" disabled={step === 2 && training.length === 0}>{CTA[step]}</button>
+        <button type="submit" className="button primary creator-submit" disabled={step === 2 && training.length === 0}>{t(CTA[step])}</button>
       </div>}
     </form>
 
-    {confirm && affiliation && <Modal title={`${name} ${positionName}`} onClose={() => setConfirm(false)}>
+    {confirm && affiliation && <Modal title={`${name} ${t(positionName)}`} onClose={() => setConfirm(false)}>
       <div className="creator-confirm-summary">
-        <p className="creator-confirm-subtitle">{styleName} · {country.startAge}세</p>
-        <dl><div><dt>시작 소속</dt><dd><AmateurMark id={affiliation.id} />{affiliation.name}</dd></div><div><dt>국적 · {handLabel}</dt><dd>{nationality} · {getPlayerHandLabel(role, hand)}</dd></div><div><dt>능력치 합 · OVR</dt><dd>{Math.round(Object.values(selected.player.attributes).reduce((sum, value) => sum + value, 0))} · {getOverall(selected.player)}</dd></div><div><dt>집중 육성</dt><dd>{training.map(key => ATTRIBUTE_LABELS[key]).join(" · ")}</dd></div></dl>
+        <p className="creator-confirm-subtitle">{t(styleName)} · {t("{age}세", { age: country.startAge })}</p>
+        <dl><div><dt>{t("시작 소속")}</dt><dd><AmateurMark id={affiliation.id} />{affiliationName(affiliation, language)}</dd></div><div><dt>{t("국적")} · {t(handLabel)}</dt><dd>{t(nationality)} · {t(getPlayerHandLabel(role, hand))}</dd></div><div><dt>{t("능력치 합 · OVR")}</dt><dd>{Math.round(Object.values(selected.player.attributes).reduce((sum, value) => sum + value, 0))} · {getOverall(selected.player)}</dd></div><div><dt>{t("집중 육성")}</dt><dd>{training.map(key => t(ATTRIBUTE_LABELS[key])).join(" · ")}</dd></div></dl>
       </div>
-      <div className="creator-confirm-actions"><button type="button" className="button secondary" onClick={() => setConfirm(false)}>다시 보기</button><button type="button" className="button primary" onClick={create}>아마추어 시즌 시작</button></div>
+      <div className="creator-confirm-actions"><button type="button" className="button secondary" onClick={() => setConfirm(false)}>{t("다시 보기")}</button><button type="button" className="button primary" onClick={create}>{t("아마추어 시즌 시작")}</button></div>
     </Modal>}
   </section>;
 }

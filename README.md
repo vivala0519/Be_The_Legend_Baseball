@@ -27,7 +27,7 @@ npm run build
 3. 플레이 스타일과 집중 육성 능력치 최대 두 개를 선택합니다.
 4. 시즌 준비 화면에서 훈련과 시즌 운영을 정하고 시즌을 진행합니다.
 5. 성적·능력치 변화·주요 사건과 가상 언론·팬 반응을 확인합니다.
-6. 고교 또는 아카데미에서 17세부터 세 시즌을 뛰고 19세 시즌을 마치면 신인 드래프트가 열립니다. 지명되면 해당 구단에 입단합니다. 미지명되면 대학들이 경기 실적과 포지션을 심사하며, 합격한 대학 중 하나를 골라 진학합니다. 진학한 뒤에는 1~4학년 시즌마다 드래프트에 참가합니다. 합격한 대학이 없거나 대학 마지막 드래프트에서 미지명되면 은퇴합니다. 프로에서 활약하면 다른 리그의 계약 제안도 받을 수 있습니다.
+6. 고교 또는 아카데미에서 17세부터 세 시즌을 뜁니다. 한국·일본·대만 고교 선수가 19세 시즌을 마치면 잠재력에 따라 MLB 국제 아마추어 계약 제안을 받을 수 있습니다. 수락하면 다음 시즌 MLB에 입단하고, 제안이 없거나 모두 거절하면 신인 드래프트에 참가합니다. 지명되면 해당 구단에 입단합니다. 미지명되면 대학들이 경기 실적과 포지션을 심사하며, 합격한 대학 중 하나를 골라 진학합니다. 진학한 뒤에는 1~4학년 시즌마다 드래프트에 참가합니다. 합격한 대학이 없거나 대학 마지막 드래프트에서 미지명되면 은퇴합니다. 프로에서 활약하면 다른 리그의 계약 제안도 받을 수 있습니다.
 7. 은퇴 후 커리어 카드와 게임 내 통합 명예의 전당 결과를 확인합니다.
 
 선수는 OVR 45에서 시작합니다. 타자는 컨택·파워·선구안·주루·수비·송구, 투수는 구속·구위·제구·변화구·스태미나·회복을 사용합니다. 선수는 모두 가상이며 실제 선수 명단을 재현하지 않습니다.
@@ -130,11 +130,13 @@ NPB·KBO·CPBL에서 MLB 오퍼를 받으려면 포스팅 또는 FA 자격을 �
 
 **정규시즌 우승**은 기존 시리즈 트로피 이미지로, **포스트시즌 우승**은 우승반지로 표시합니다. 게임에서는 KBO 1위, NPB 센트럴·퍼시픽 각 1위, MLB 각 지구 우승, CPBL 전·후반기를 합친 연간 1위를 정규시즌 우승으로 집계합니다. 리그 순위가 저장된 시즌에도 적용합니다. 기존 `리그 우승` 수상 기록은 포스트시즌 우승에 포함됩니다.
 
-수상 타이틀과 리그에 맞춰 대표적인 실물 형태와 소재를 참고한 3D 렌더를 사용합니다. 투명 배경의 WebP 25종을 `public/award-trophies-3d/`에 저장합니다. 공통 형태의 기록상은 리그별 아이콘을 공유합니다. 실물 기준을 확인하지 못했거나 게임에서 만든 상은 게임용 메달로 표현합니다.
+수상 타이틀과 리그에 맞춰 대표적인 실물 형태와 소재를 참고한 3D 렌더를 사용합니다. 투명 배경의 WebP 27종을 `public/award-trophies-3d/`에 저장합니다. 공통 형태의 기록상은 리그별 아이콘을 공유합니다. 실물 기준을 확인하지 못했거나 게임에서 만든 상은 게임용 메달로 표현합니다.
 
 - KBO 우승반지는 LG 트윈스 2023년 반지의 루비 테두리와 트로피 장식을 참고했습니다. [LG 전시](https://www.lg.co.kr/media/release/27455) · [우승반지 수여 사진](https://www.newsis.com/view/?id=NISI20240323_0020277514&pc_view=1) · [MVP·신인상](https://www.koreabaseball.com/MediaNews/News/KboPhoto/View.aspx?bdSe=515169) · [기록상](https://www.koreabaseball.com/MediaNews/News/KboPhoto/View.aspx?bdSe=515179) · [골든글러브 제작사](https://myfacestory.net/product/detail.html?cate_no=133&display_group=1&product_no=1272)
 - NPB 우승반지는 소프트뱅크 호크스 2011년 반지의 화이트골드와 노란 시트린을 참고했습니다. [반지 제작사](https://philip-collegering.com/japan_championrings/) · [NPB 시상식](https://npb.jp/news/detail/20251126_02.html) · [미쓰이 골든글러브 제작](https://mgg.mitsuipr.com/report/2012/hyosho.html)
 - MLB 우승반지는 LA 다저스의 2024년 반지를 참고한 금색 바탕에, 우승 당시 구단의 공식 로고와 대표색을 입힙니다. [Jostens 우승반지](https://www.jostens.com/about/press-center/jostens-honors-the-los-angeles-dodgers-and-their-eighth-world-series-victory-with-a-spectacular-ring) · [MLB MVP 시상식](https://www.mlb.com/video/shohei-ohtani-receives-al-mvp) · [사이영상 시상](https://www.mlb.com/news/sandy-alcantara-receives-official-2023-nl-cy-young-award) · [신인왕 상패](https://x.com/baseballhall/status/1855325795557797940) · [Rawlings 골드글러브](https://www.prnewswire.com/news-releases/2022-rawlings-gold-glove-award-winners-revealed-301665447.html) · [타격왕](https://www.mlb.com/news/tony-gwynn-rod-carew-worthy-of-new-honors-c189734278) · [최우수 불펜](https://www.mlb.com/press-release/press-release-emmanuel-clase-edwin-diaz-earn-the-2022-rivera-and-hoffman-awards)
+- MLB 행크 애런상 트로피는 실물의 나무 배트, 금속 리본, 화강석과 체리우드 받침을 참고했습니다. [행크 애런상 제작사](https://www.fineawards.com/custom-award-ideas/custom-crystal-awards-gallery/2632-mlbs-hank-aaron-award)
+- MLB 실버슬러거 트로피는 실물의 은색 배트와 검은 받침을 참고했습니다. [실버슬러거 시상식](https://www.mlb.com/dodgers/video/dodgers-presented-with-2025-silver-slugger-awards)
 - CPBL 우승반지는 웨이취안 드래곤스 2023년 반지의 붉은 W 장식을 참고했습니다. [CPBL 증정식](https://www.youtube.com/watch?v=Qo_ioGG9IFc) · [우승반지 실물 사진](https://tsna.com/article/85568) · [개인상 전시 사진](https://tccho.wingzero.tw/?p=2099) · [CPBL 골든글러브 공개](https://cpbl.com.tw/xmdoc/cont?sid=0L132507024067806309)
 
 ## 저장
