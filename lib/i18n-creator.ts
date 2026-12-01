@@ -1,7 +1,6 @@
 // Values are ordered as English, Traditional Chinese (Taiwan), and Japanese.
 export const creatorMessages = {
   "선발": ["Starter", "先發", "先発"],
-  "불펜": ["Bullpen", "牛棚", "中継ぎ"],
   "마무리": ["Closer", "終結者", "抑え"],
   "좌타": ["Left", "左打", "左打ち"],
   "양타": ["Switch", "左右開弓", "両打ち"],

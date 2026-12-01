@@ -3,11 +3,10 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ChevronDown, ChevronRight, Shield, Trophy } from "lucide-react";
 import { BATTER_POSITIONS } from "@/components/batter-position-picker";
-import { PITCHER_POSITIONS } from "@/components/creator";
 import { BrandBall, Modal } from "@/components/game-ui";
 import { useLanguage } from "@/components/language-provider";
 import { AwardTrophyIcon } from "@/components/trophy-cabinet";
-import { getPositionCode } from "@/lib/game";
+import { getPositionCode, PITCHER_POSITIONS } from "@/lib/game";
 import type { Player } from "@/lib/game-types";
 import { LEAGUES, type LeagueId } from "@/lib/leagues";
 import { getAvailableTrophies } from "@/lib/trophy-catalog";

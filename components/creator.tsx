@@ -9,7 +9,7 @@ import { useLanguage } from "@/components/language-provider";
 import { AMATEUR_COUNTRIES, AMATEUR_COUNTRY_CODES, getAmateurAffiliations, type AmateurCountry } from "@/lib/amateur";
 import { getAmateurMark } from "@/lib/amateur-marks";
 import { getBatterAvatarOptions, getPitcherAvatarOptions } from "@/lib/avatars";
-import { ATTRIBUTE_LABELS, BATTER_ATTRIBUTES, PITCHER_ATTRIBUTES, createCareer, getOverall } from "@/lib/game";
+import { ATTRIBUTE_LABELS, BATTER_ATTRIBUTES, PITCHER_ATTRIBUTES, PITCHER_POSITIONS, createCareer, getOverall } from "@/lib/game";
 import { DEFAULT_HAND_BY_ROLE, MAX_NEW_PLAYER_NAME_LENGTH, type CreateCareerInput, type PlayerRole } from "@/lib/game-types";
 import { getLeague, teamsForLeague, type LeagueId } from "@/lib/leagues";
 import { affiliationName } from "@/lib/i18n";
@@ -28,9 +28,6 @@ interface RoleSelections {
   training: string[];
 }
 
-export const PITCHER_POSITIONS = [
-  { value: "SP", label: "선발" }, { value: "RP", label: "불펜" }, { value: "CP", label: "마무리" },
-] as const;
 const BATTING_HAND_OPTIONS = ["좌타", "양타", "우타"].map(value => ({ value, label: value }));
 const PITCHING_ARM_OPTIONS = ["좌완", "우완"].map(value => ({ value, label: value }));
 const PITCHING_SLOT_OPTIONS = ["오버", "사이드암", "언더"].map(value => ({ value, label: value }));

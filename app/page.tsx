@@ -4,7 +4,7 @@ import {ArrowLeft,ArrowRight,ArrowLeftRight,BarChart3,BookOpen,CalendarDays,Chec
 import {LEAGUES,getLeague,getTeam,teamsForLeague,type LeagueId} from "@/lib/leagues";
 import {AMATEUR_COUNTRIES,getAmateurAffiliation} from "@/lib/amateur";
 import {COLLEGE_SEASONS,getCareerAffiliation} from "@/lib/amateur-college";
-import {createCareer,simulateSeason,advancePostseason,hasPendingPostseason,advanceOffseason,getPendingInternationalAmateurSigning,declineInternationalAmateurOffers,retireCareer,getOverall,getCareerPeakOverall,careerTotals,validateCareer,normalizeBatterPosition,statsRates,getTransferEligibility,getTransferOfferKind,getProfessionalOffseasonOffers,canRequestTrade,requestTrade,confirmTrade,ATTRIBUTE_LABELS,BATTER_ATTRIBUTES,PITCHER_ATTRIBUTES} from "@/lib/game";
+import {createCareer,simulateSeason,advancePostseason,hasPendingPostseason,advanceOffseason,getPendingInternationalAmateurSigning,declineInternationalAmateurOffers,retireCareer,getOverall,getCareerPeakOverall,careerTotals,validateCareer,normalizeBatterPosition,getPositionLabel,statsRates,getTransferEligibility,getTransferOfferKind,getProfessionalOffseasonOffers,canRequestTrade,requestTrade,confirmTrade,ATTRIBUTE_LABELS,BATTER_ATTRIBUTES,PITCHER_ATTRIBUTES} from "@/lib/game";
 import type {AmateurSeasonResult,Career,CreateCareerInput,Offer,PlayerRole,ProfessionalCareer,SeasonResult,TradeResult} from "@/lib/game-types";
 import {AmateurMark,BrandBall,TeamMark,Avatar,Modal,StatTile,Empty,money,decimal,getPlayerHandLabel} from "@/components/game-ui";
 import Creator from "@/components/creator";
@@ -43,7 +43,7 @@ function readArchives(): Legacy[] {
  return Array.isArray(entries)
    ? entries.filter((entry):entry is Legacy=>!!entry&&typeof entry.id==="string"&&typeof entry.name==="string"&&Number.isFinite(entry.score))
      .slice(0,ARCHIVE_LIMIT).map(entry=>{
-       const position=typeof entry.position==="string"?normalizeBatterPosition(entry.position):entry.position;
+       const position=typeof entry.position==="string"?normalizeBatterPosition(entry.position):"";
        const peak=entry.peakOverall;
        const peakOverall=peak===undefined||(Number.isInteger(peak)&&peak>=1&&peak<=99)?peak:undefined;
        return position===entry.position&&peakOverall===peak?entry:{...entry,position,peakOverall};
@@ -508,7 +508,7 @@ export default function GameApp(){
        <h2>{career.player.name}</h2>
         <p className="current-affiliation">
           {career.teamId===null ? affiliation&&<AmateurMark id={affiliation.id}/> : <TeamMark id={career.teamId}/>}
-          <span>{teamName} · {t(career.player.position)}</span>
+          <span>{teamName} · {t(getPositionLabel(career.player.position))}</span>
         </p>
        <span className="t-blue">{t(STYLE_LABELS[career.player.style]||career.player.style)}</span>
      </div>
@@ -539,7 +539,7 @@ export default function GameApp(){
      </li>)}
    </ol>
  </section>
- <section className="t-card rt-card"><div className="t-card-head"><h3>{t("나의 레전드")}</h3><button type="button" onClick={()=>go("hall")}>{t("전체 보기")} <ChevronRight size={15}/></button></div>{archives.length?<div className="rt-list">{archives.slice().sort((a,b)=>b.score-a.score).slice(0,3).map((c,i)=><button key={c.id} className="rt-row" onClick={()=>go("hall")}><span className="rt-rank">{i+1}</span><Avatar avatar={c.avatar} small/><span className="rt-player"><b>{c.name}</b><small>{t(c.position)} · {t("{count}시즌",{count:c.seasons})}</small></span><span className="rt-score">{c.hall&&<Trophy size={15}/>} {c.peakOverall??"—"}<small>{t("최고 OVR")}</small></span></button>)}</div>:<div className="rt-empty"><Avatar small/><div><b>{t("첫 번째 전설을 기다리고 있어요")}</b><p>{t("커리어를 완성하고 이곳에 이름을 남겨 보세요.")}</p></div></div>}</section>
+ <section className="t-card rt-card"><div className="t-card-head"><h3>{t("나의 레전드")}</h3><button type="button" onClick={()=>go("hall")}>{t("전체 보기")} <ChevronRight size={15}/></button></div>{archives.length?<div className="rt-list">{archives.slice().sort((a,b)=>b.score-a.score).slice(0,3).map((c,i)=><button key={c.id} className="rt-row" onClick={()=>go("hall")}><span className="rt-rank">{i+1}</span><Avatar avatar={c.avatar} small/><span className="rt-player"><b>{c.name}</b><small>{t(getPositionLabel(c.position))} · {t("{count}시즌",{count:c.seasons})}</small></span><span className="rt-score">{c.hall&&<Trophy size={15}/>} {c.peakOverall??"—"}<small>{t("최고 OVR")}</small></span></button>)}</div>:<div className="rt-empty"><Avatar small/><div><b>{t("첫 번째 전설을 기다리고 있어요")}</b><p>{t("커리어를 완성하고 이곳에 이름을 남겨 보세요.")}</p></div></div>}</section>
  {/*<section className="t-card league-list-card"><div className="t-card-head"><h3>네 개의 리그, 나만의 야구 인생</h3></div>{LEAGUES.map(l=><button type="button" className="league-list-row" key={l.id} onClick={()=>setExplore(l.id)}><span className="league-flag">{l.flag}</span><span><b>{l.name}</b><small>{teamsForLeague(l.id).length}개 구단 · {l.games}경기</small></span><ChevronRight size={18}/></button>)}</section>*/}
  <button type="button" className="t-card ranking-entry" onClick={()=>go("ranking")}>
    <BarChart3 size={19} aria-hidden="true"/><span>{t("랭킹 보기")}</span><ChevronRight size={18} aria-hidden="true"/>
@@ -564,7 +564,7 @@ export default function GameApp(){
            <div>
               <span className="eyebrow">{amateurOnly?`${t(affiliation?.region??"")} · ${t(amateurLabel)}`:`${t(league?.country??"")} · ${t(league?.name??"")}`}</span>
              <h2>{teamName}</h2>
-              <p>{t(career.player.position)} · {t("{age}세",{age:career.player.age})} · {amateurOnly&&college?t("{year}학년",{year:college.year}):t("{year}년 차",{year:career.season})}</p>
+              <p>{t(getPositionLabel(career.player.position))} · {t("{age}세",{age:career.player.age})} · {amateurOnly&&college?t("{year}학년",{year:college.year}):t("{year}년 차",{year:career.season})}</p>
            </div>
            <span className="prep-number">{career.year}</span>
          </div>
@@ -648,7 +648,7 @@ export default function GameApp(){
             {career.teamId!==null?<TeamMark id={career.teamId}/>:<AmateurMark id={affiliation?.id??career.amateur.affiliationId}/>} {teamName}
           </div>
           {originalAffiliation&&(!amateurOnly||college)&&<p className="player-start-affiliation">{t("시작 소속")} · {formatAffiliationName(originalAffiliation,language)}</p>}
-          <div className="card-ovr"><span>OVR</span><strong>{getOverall(career.player)}</strong><div><span>{t(career.player.position)}</span><small>{t(STYLE_LABELS[career.player.style]||career.player.style)}</small></div></div>
+          <div className="card-ovr"><span>OVR</span><strong>{getOverall(career.player)}</strong><div><span>{t(getPositionLabel(career.player.position))}</span><small>{t(STYLE_LABELS[career.player.style]||career.player.style)}</small></div></div>
         </section>
         <section className="panel attributes-panel">
           <div className="section-heading"><div><span className="eyebrow">THE DETAILS MAKE THE DIFFERENCE</span><h2>{career.player.role==="batter"?t("타자 능력치"):t("투수 능력치")}</h2></div><Target size={23}/></div>
@@ -697,7 +697,7 @@ export default function GameApp(){
    </div>
    {archives.length?<div className="archive-grid">{archives.map(c=><button type="button" className="archive-card" key={c.id} onClick={()=>openArchive(c)} aria-label={t("{name} 기록 보기",{name:c.name})}>
      <Avatar avatar={c.avatar} small/>
-     <span className="archive-card-copy"><small>{c.start} — {c.end}</small><strong>{c.name}</strong><small>{t("{count}시즌",{count:c.seasons})} · {t(c.position)} · {c.hall?t("명예의 전당"):t("나만의 레거시")}</small></span>
+     <span className="archive-card-copy"><small>{c.start} — {c.end}</small><strong>{c.name}</strong><small>{t("{count}시즌",{count:c.seasons})} · {t(getPositionLabel(c.position))} · {c.hall?t("명예의 전당"):t("나만의 레거시")}</small></span>
      <span className="archive-score">{c.peakOverall??"—"}<small>OVR</small></span><ChevronRight size={18} aria-hidden="true"/>
    </button>)}</div>:<div className="archive-empty"><Star size={23}/><p>{t("첫 번째 야구 인생을 완성해 보세요.")}</p></div>}<p className="hall-footnote">{t("게임 내 통합 명예의 전당으로, 실제 리그의 헌액 제도와 별도로 평가합니다.")}</p></section></>}
  <footer className="kickru-footer"><p>{t("비 더 레전드")}</p><nav aria-label={t("게임 안내")}><button onClick={()=>setGuide(true)}>{t("게임 가이드")}</button><button onClick={()=>go("hall")}>{t("명예의 전당")}</button><button onClick={()=>setSettings(true)}>{t("저장 설정")}</button></nav><small>{t("© 2026 · 구단·리그 명칭의 권리는 각 권리자에게 있습니다.")}</small></footer></>}

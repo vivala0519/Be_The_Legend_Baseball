@@ -3,7 +3,7 @@
 import { useRef, useState } from "react";
 import { ArrowLeft, ChevronRight } from "lucide-react";
 import { getCareerAffiliation } from "@/lib/amateur-college";
-import { getCareerPeakOverall, statsRates } from "@/lib/game";
+import { getCareerPeakOverall, getPositionLabel, statsRates } from "@/lib/game";
 import { getTeam } from "@/lib/leagues";
 import type { AmateurSeasonResult, Career, SeasonResult } from "@/lib/game-types";
 import { affiliationName } from "@/lib/i18n";
@@ -98,7 +98,7 @@ export function ArchivedCareerDetails({ summary, career, loading, error, onClose
         <div className="archive-detail-summary">
           <Avatar avatar={summary.avatar} small />
           <div>
-            <strong>{t(summary.position)} · {t("{from}–{to}년", { from: summary.start, to: summary.end })}</strong>
+            <strong>{t(getPositionLabel(summary.position))} · {t("{from}–{to}년", { from: summary.start, to: summary.end })}</strong>
             <p>{summaryParts.join(" · ")}</p>
             {summary.hall && <p>{t("명예의 전당 헌액")}</p>}
           </div>

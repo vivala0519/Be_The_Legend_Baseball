@@ -5,6 +5,7 @@ import { BATTER_POSITIONS } from "@/components/batter-position-picker";
 import { Avatar } from "@/components/game-ui";
 import { useLanguage } from "@/components/language-provider";
 import { getAwardTrophy } from "@/lib/award-trophies";
+import { PITCHER_POSITIONS } from "@/lib/game";
 import type { PlayerRole } from "@/lib/game-types";
 import { POSITION_RANKING_AWARDS, SAMPLE_POSITION_RANKING, type PositionRanking, type PositionRankingEntry } from "@/lib/position-ranking";
 
@@ -12,10 +13,6 @@ const FIELDER_PLACEMENT = {
   CF: [1, 5], LF: [2, 1], RF: [2, 9], SS: [3, 3], "2B": [3, 7],
   "3B": [4, 1], "1B": [4, 9], C: [6, 5],
 } as const;
-
-const PITCHERS = [
-  { position: "SP", label: "선발" }, { position: "RP", label: "중계" }, { position: "CP", label: "마무리" },
-] as const;
 
 const TROPHY_IDS = {
   batter: getAwardTrophy({ name: POSITION_RANKING_AWARDS.batter, leagueId: "MLB" }),
@@ -68,7 +65,7 @@ function RankingField({ ranking }: { ranking: PositionRanking }) {
       })}
     </ul>
     <ul className="ranking-mound" aria-label={t("마운드 선발·중계·마무리 1위")}>
-      {PITCHERS.map(({ position, label }) => <li key={position}>
+      {PITCHER_POSITIONS.map(({ value: position, label }) => <li key={position}>
         <RankingMarker label={label} role="pitcher" leader={ranking[position]} />
       </li>)}
     </ul>

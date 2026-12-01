@@ -22,6 +22,9 @@ export * from './game-types';
 export const HALL_THRESHOLD = 350;
 export const BATTER_ATTRIBUTES = ['contact', 'power', 'eye', 'speed', 'fielding', 'arm'];
 export const PITCHER_ATTRIBUTES = ['velocity', 'stuff', 'control', 'breaking', 'stamina', 'recovery'];
+export const PITCHER_POSITIONS = [
+  { value: 'SP', label: '선발' }, { value: 'RP', label: '중계' }, { value: 'CP', label: '마무리' },
+] as const;
 export const ATTRIBUTE_LABELS: Record<string, string> = {
   contact: '컨택', power: '파워', eye: '선구안', speed: '주루', fielding: '수비', arm: '송구',
   velocity: '구속', stuff: '구위', control: '제구', breaking: '변화구', stamina: '스태미나', recovery: '회복',
@@ -64,6 +67,11 @@ const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 export function getPositionCode(position: string) {
   const name = position.replace(/\s+/g, '').toUpperCase();
   return POSITION_CODES[name] ?? name;
+}
+
+export function getPositionLabel(position: string): string {
+  const code = getPositionCode(position);
+  return PITCHER_POSITIONS.find(option => option.value === code)?.label ?? position;
 }
 
 export function normalizeBatterPosition(position: string): string {
