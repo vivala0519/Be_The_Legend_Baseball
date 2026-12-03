@@ -20,6 +20,8 @@ npm run build
 
 빌드한 Cloudflare Worker를 로컬에서 확인하려면 `npm start`를 사용합니다. `npm run build`는 배포하지 않습니다.
 
+Vercel은 `vercel.json`의 Next.js 프리셋과 `npm run build:vercel`을 사용합니다. Vercel 프로젝트에 Output Directory 재정의가 설정되어 있으면 해제하고 Next.js 기본값을 사용하세요.
+
 ## 플레이 흐름
 
 1. 타자 또는 투수를 고르고 포지션이나 보직과 아바타를 선택한 뒤 이름과 국적을 정합니다.
