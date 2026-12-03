@@ -284,7 +284,7 @@ export default function Creator({ initialLeague, onClose, onCreate, hasCareer }:
           </div>
           <AffiliationPicker key={nationalityCode} label={affiliationLabel} choices={affiliations} selected={affiliation}
             describedBy={`${id}-amateur-route`} onChange={value => { setAffiliationId(value); setError(""); }} />
-          <p className="muted small" id={`${id}-amateur-route`}>{t("{age}세 시즌을 마치면 {league} 신인 드래프트에 참가해요. 미지명되면 대학별 합격 결과를 확인해요.", { age: country.startAge + country.seasons - 1, league: t(proLeague.name) })}</p>
+          {/*<p className="muted small" id={`${id}-amateur-route`}>{t("{age}세 시즌을 마치면 {league} 신인 드래프트에 참가해요. 미지명되면 대학별 합격 결과를 확인해요.", { age: country.startAge + country.seasons - 1, league: t(proLeague.name) })}</p>*/}
         </div>}
 
         {step === 1 && <div className="creator-style-cards" aria-label={t("플레이 스타일")}>
